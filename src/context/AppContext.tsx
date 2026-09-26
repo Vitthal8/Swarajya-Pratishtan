@@ -36,17 +36,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [members, setMembers] = useState<Member[]>(() => {
     const saved = localStorage.getItem('swarajya_members');
-    return saved ? JSON.parse(saved) : initialMembers;
+    if (!saved || saved.length < 10 || !saved.includes('प्रवीण परडे')) {
+      localStorage.setItem('swarajya_members', JSON.stringify(initialMembers));
+      return initialMembers;
+    }
+    return JSON.parse(saved);
   });
 
   const [transactions, setTransactions] = useState<Transaction[]>(() => {
     const saved = localStorage.getItem('swarajya_transactions');
-    return saved ? JSON.parse(saved) : initialTransactions;
+    if (!saved || saved.length < 10 || !saved.includes('हनुमान नगर')) {
+      localStorage.setItem('swarajya_transactions', JSON.stringify(initialTransactions));
+      return initialTransactions;
+    }
+    return JSON.parse(saved);
   });
 
   const [settings, setSettings] = useState<MandalSettings>(() => {
     const saved = localStorage.getItem('swarajya_settings');
-    return saved ? JSON.parse(saved) : initialSettings;
+    if (!saved || !saved.includes('प्रवीण परडे')) {
+      localStorage.setItem('swarajya_settings', JSON.stringify(initialSettings));
+      return initialSettings;
+    }
+    return JSON.parse(saved);
   });
 
   // Modal states
