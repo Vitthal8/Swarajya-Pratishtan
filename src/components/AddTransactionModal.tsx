@@ -1,10 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { TransactionType, IncomeCategory, ExpenseCategory } from '../types';
 import { Plus, X, Upload, Image as ImageIcon } from 'lucide-react';
 
 export const AddTransactionModal: React.FC = () => {
-  const { isAddTxModalOpen, setIsAddTxModalOpen, addTransaction, members } = useApp();
+  const { 
+    isAddTxModalOpen, 
+    setIsAddTxModalOpen, 
+    addTransaction, 
+    updateTransaction, 
+    editingTransaction, 
+    setEditingTransaction, 
+    members 
+  } = useApp();
+
+  const isOpen = isAddTxModalOpen || editingTransaction !== null;
 
   const [type, setType] = useState<TransactionType>('Income');
   const [category, setCategory] = useState<string>('Vargani (Festival Contribution)');
@@ -15,7 +25,29 @@ export const AddTransactionModal: React.FC = () => {
   const [referenceNo, setReferenceNo] = useState<string>('');
   const [receiptUrl, setReceiptUrl] = useState<string>('');
 
-  if (!isAddTxModalOpen) return null;
+  useEffect(() => {
+    if (editingTransaction) {
+      setType(editingTransaction.type);
+      setCategory(editingTransaction.category);
+      setAmount(String(editingTransaction.amount));
+      setPaymentMode(editingTransaction.paymentMode);
+      setMemberId(editingTransaction.memberId || '');
+      setDescription(editingTransaction.description);
+      setReferenceNo(editingTransaction.referenceNo || '');
+      setReceiptUrl(editingTransaction.receiptUrl || '');
+    } else {
+      setType('Income');
+      setCategory('Vargani (Festival Contribution)');
+      setAmount('');
+      setPaymentMode('Online (UPI)');
+      setMemberId('');
+      setDescription('');
+      setReferenceNo('');
+      setReceiptUrl('');
+    }
+  }, [editingTransaction, isAddTxModalOpen]);
+
+  if (!isOpen) return null;
 
   const incomeCategories: IncomeCategory[] = [
     'Vargani (Festival Contribution)',
@@ -47,31 +79,45 @@ export const AddTransactionModal: React.FC = () => {
     }
   };
 
+  const handleClose = () => {
+    setIsAddTxModalOpen(false);
+    setEditingTransaction(null);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!amount || Number(amount) <= 0) return;
 
     const selectedMember = members.find(m => m.id === memberId);
 
-    addTransaction({
-      date: new Date().toISOString().split('T')[0],
-      type,
-      category,
-      amount: Number(amount),
-      paymentMode,
-      memberId: memberId || undefined,
-      memberName: selectedMember ? selectedMember.name : undefined,
-      description: description || category,
-      referenceNo: referenceNo || undefined,
-      receiptUrl: receiptUrl || undefined
-    });
+    if (editingTransaction) {
+      updateTransaction(editingTransaction.id, {
+        type,
+        category,
+        amount: Number(amount),
+        paymentMode,
+        memberId: memberId || undefined,
+        memberName: selectedMember ? selectedMember.name : (editingTransaction.memberName || undefined),
+        description: description || category,
+        referenceNo: referenceNo || undefined,
+        receiptUrl: receiptUrl || undefined
+      });
+    } else {
+      addTransaction({
+        date: new Date().toISOString().split('T')[0],
+        type,
+        category,
+        amount: Number(amount),
+        paymentMode,
+        memberId: memberId || undefined,
+        memberName: selectedMember ? selectedMember.name : undefined,
+        description: description || category,
+        referenceNo: referenceNo || undefined,
+        receiptUrl: receiptUrl || undefined
+      });
+    }
 
-    setIsAddTxModalOpen(false);
-    // Reset form
-    setAmount('');
-    setDescription('');
-    setReferenceNo('');
-    setReceiptUrl('');
+    handleClose();
   };
 
   return (
@@ -80,11 +126,13 @@ export const AddTransactionModal: React.FC = () => {
         
         <div className="flex justify-between items-center border-b border-slate-100 pb-4">
           <div>
-            <h3 className="text-xl font-extrabold text-slate-900">नवीन आर्थिक नोंद (Add Transaction)</h3>
-            <p className="text-xs text-slate-500 mt-0.5">वर्गणी, देणगी किंवा खर्च नोंदवा.</p>
+            <h3 className="text-xl font-extrabold text-slate-900">
+              {editingTransaction ? 'नोंद संपादित करा (Edit Transaction)' : 'नवीन आर्थिक नोंद (Add Transaction)'}
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">वर्गणी, देणगी किंवा खर्च तपशील बदला.</p>
           </div>
           <button
-            onClick={() => setIsAddTxModalOpen(false)}
+            onClick={handleClose}
             className="w-8 h-8 bg-slate-100 hover:bg-slate-200 rounded-full flex items-center justify-center font-bold text-slate-600"
           >
             <X className="w-4 h-4" />
@@ -207,7 +255,7 @@ export const AddTransactionModal: React.FC = () => {
             <div className="flex items-center gap-3">
               <label className="flex-1 flex items-center justify-center gap-2 border-2 border-dashed border-slate-200 hover:border-orange-500 bg-slate-50 p-3 rounded-xl cursor-pointer text-xs font-semibold text-slate-600 transition">
                 <Upload className="w-4 h-4 text-orange-500" />
-                <span>{receiptUrl ? 'पुरावा बदल आणा (Change Image)' : 'स्क्रीनशॉट किंवा बिल अपलोड करा'}</span>
+                <span>{receiptUrl ? 'पुरावा बदला (Change Image)' : 'स्क्रीनशॉट किंवा बिल अपलोड करा'}</span>
                 <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
               </label>
               {receiptUrl && (
@@ -222,7 +270,7 @@ export const AddTransactionModal: React.FC = () => {
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
             <button
               type="button"
-              onClick={() => setIsAddTxModalOpen(false)}
+              onClick={handleClose}
               className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition"
             >
               रद्द करा
@@ -231,7 +279,7 @@ export const AddTransactionModal: React.FC = () => {
               type="submit"
               className="px-6 py-2.5 bg-[#FF6B00] hover:bg-[#e05e00] text-white font-bold text-xs rounded-xl shadow-md transition"
             >
-              नोंद जतन करा (Save)
+              {editingTransaction ? 'बदल जतन करा (Update)' : 'नोंद जतन करा (Save)'}
             </button>
           </div>
 

@@ -13,12 +13,17 @@ interface AppContextType {
   updateMember: (id: string, member: Partial<Member>) => void;
   deleteMember: (id: string) => void;
   addTransaction: (transaction: Omit<Transaction, 'id'>) => void;
+  updateTransaction: (id: string, transaction: Partial<Transaction>) => void;
   deleteTransaction: (id: string) => void;
   // Modal controls
   isAddTxModalOpen: boolean;
   setIsAddTxModalOpen: (open: boolean) => void;
+  editingTransaction: Transaction | null;
+  setEditingTransaction: (tx: Transaction | null) => void;
   isAddMemberModalOpen: boolean;
   setIsAddMemberModalOpen: (open: boolean) => void;
+  editingMember: Member | null;
+  setEditingMember: (m: Member | null) => void;
   selectedReceiptTx: Transaction | null;
   setSelectedReceiptTx: (tx: Transaction | null) => void;
   isSettingsModalOpen: boolean;
@@ -63,7 +68,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Modal states
   const [isAddTxModalOpen, setIsAddTxModalOpen] = useState(false);
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [selectedReceiptTx, setSelectedReceiptTx] = useState<Transaction | null>(null);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
 
@@ -121,6 +128,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTransactions(prev => [newTx, ...prev]);
   };
 
+  const updateTransaction = (id: string, updatedFields: Partial<Transaction>) => {
+    setTransactions(prev => prev.map(t => t.id === id ? { ...t, ...updatedFields } : t));
+  };
+
   const deleteTransaction = (id: string) => {
     setTransactions(prev => prev.filter(t => t.id !== id));
   };
@@ -148,11 +159,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateMember,
         deleteMember,
         addTransaction,
+        updateTransaction,
         deleteTransaction,
         isAddTxModalOpen,
         setIsAddTxModalOpen,
+        editingTransaction,
+        setEditingTransaction,
         isAddMemberModalOpen,
         setIsAddMemberModalOpen,
+        editingMember,
+        setEditingMember,
         selectedReceiptTx,
         setSelectedReceiptTx,
         isSettingsModalOpen,

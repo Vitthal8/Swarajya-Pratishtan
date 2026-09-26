@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Users, Search, Plus, Phone, MapPin, Award, Trash2, FileSpreadsheet, CheckCircle } from 'lucide-react';
+import { Users, Search, Plus, Phone, MapPin, Award, Trash2, Pencil, FileSpreadsheet, CheckCircle } from 'lucide-react';
 import { exportMembersToExcel } from '../utils/exportUtils';
 
 export const MembersView: React.FC = () => {
-  const { members, deleteMember, setIsAddMemberModalOpen, transactions } = useApp();
+  const { members, deleteMember, setIsAddMemberModalOpen, setEditingMember, transactions } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRole, setSelectedRole] = useState('All');
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
@@ -94,13 +94,22 @@ export const MembersView: React.FC = () => {
                   </span>
                   <h3 className="text-base font-bold text-slate-900 mt-1">{member.name}</h3>
                 </div>
-                <button
-                  onClick={() => deleteMember(member.id)}
-                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                  title="सदस्य डिलीट करा"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setEditingMember(member)}
+                    className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
+                    title="सदस्य माहिती बदला"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => deleteMember(member.id)}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                    title="सदस्य डिलीट करा"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-1.5 text-xs text-slate-600 mb-4">

@@ -1,34 +1,68 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { X, UserPlus } from 'lucide-react';
 
 export const AddMemberModal: React.FC = () => {
-  const { isAddMemberModalOpen, setIsAddMemberModalOpen, addMember } = useApp();
+  const { 
+    isAddMemberModalOpen, 
+    setIsAddMemberModalOpen, 
+    addMember, 
+    updateMember, 
+    editingMember, 
+    setEditingMember 
+  } = useApp();
+
+  const isOpen = isAddMemberModalOpen || editingMember !== null;
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<'President' | 'Treasurer' | 'Secretary' | 'Core Member' | 'General Member' | 'Patron'>('General Member');
   const [address, setAddress] = useState('');
 
-  if (!isAddMemberModalOpen) return null;
+  useEffect(() => {
+    if (editingMember) {
+      setName(editingMember.name);
+      setPhone(editingMember.phone);
+      setRole(editingMember.role);
+      setAddress(editingMember.address);
+    } else {
+      setName('');
+      setPhone('');
+      setRole('General Member');
+      setAddress('');
+    }
+  }, [editingMember, isAddMemberModalOpen]);
+
+  if (!isOpen) return null;
+
+  const handleClose = () => {
+    setIsAddMemberModalOpen(false);
+    setEditingMember(null);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !phone) return;
 
-    addMember({
-      name,
-      phone,
-      role,
-      address: address || 'पुणे',
-      joinDate: new Date().toISOString().split('T')[0],
-      status: 'Active'
-    });
+    if (editingMember) {
+      updateMember(editingMember.id, {
+        name,
+        phone,
+        role,
+        address: address || 'पुणे'
+      });
+    } else {
+      addMember({
+        name,
+        phone,
+        role,
+        address: address || 'पुणे',
+        joinDate: new Date().toISOString().split('T')[0],
+        status: 'Active'
+      });
+    }
 
-    setIsAddMemberModalOpen(false);
-    setName('');
-    setPhone('');
-    setAddress('');
+    handleClose();
   };
 
   return (
@@ -37,11 +71,13 @@ export const AddMemberModal: React.FC = () => {
         
         <div className="flex justify-between items-center border-b border-slate-100 pb-4">
           <div>
-            <h3 className="text-xl font-extrabold text-slate-900">नवीन सदस्य जोडा (Add Member)</h3>
-            <p className="text-xs text-slate-500 mt-0.5">प्रतिष्ठानाचा नवीन कार्यकर्ता वा वर्गणीदार.</p>
+            <h3 className="text-xl font-extrabold text-slate-900">
+              {editingMember ? 'सदस्य माहिती बदला (Edit Member)' : 'नवीन सदस्य जोडा (Add Member)'}
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">प्रतिष्ठानाचा कार्यकर्ता वा वर्गणीदार.</p>
           </div>
           <button
-            onClick={() => setIsAddMemberModalOpen(false)}
+            onClick={handleClose}
             className="w-8 h-8 bg-slate-100 hover:bg-slate-200 rounded-full flex items-center justify-center font-bold text-slate-600"
           >
             <X className="w-4 h-4" />
@@ -103,7 +139,7 @@ export const AddMemberModal: React.FC = () => {
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
             <button
               type="button"
-              onClick={() => setIsAddMemberModalOpen(false)}
+              onClick={handleClose}
               className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition"
             >
               रद्द करा
@@ -112,7 +148,7 @@ export const AddMemberModal: React.FC = () => {
               type="submit"
               className="px-6 py-2.5 bg-[#FF6B00] hover:bg-[#e05e00] text-white font-bold text-xs rounded-xl shadow-md transition"
             >
-              सदस्य जतन करा (Save)
+              {editingMember ? 'बदल जतन करा (Update)' : 'सदस्य जतन करा (Save)'}
             </button>
           </div>
         </form>

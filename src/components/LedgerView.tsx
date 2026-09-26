@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Receipt, Search, Plus, FileSpreadsheet, Trash2, FileText, Image as ImageIcon, Filter } from 'lucide-react';
+import { Receipt, Search, Plus, FileSpreadsheet, Trash2, Pencil, FileText, Image as ImageIcon, Filter } from 'lucide-react';
 import { exportTransactionsToExcel } from '../utils/exportUtils';
 
 export const LedgerView: React.FC = () => {
-  const { transactions, deleteTransaction, setIsAddTxModalOpen, setSelectedReceiptTx } = useApp();
+  const { transactions, deleteTransaction, setIsAddTxModalOpen, setEditingTransaction, setSelectedReceiptTx } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'All' | 'Income' | 'Expense'>('All');
   const [modeFilter, setModeFilter] = useState<string>('All');
@@ -166,13 +166,22 @@ export const LedgerView: React.FC = () => {
                     </div>
                   </td>
                   <td className="p-4 text-center">
-                    <button
-                      onClick={() => deleteTransaction(tx.id)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                      title="नोंद डिलीट करा"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center justify-center gap-1">
+                      <button
+                        onClick={() => setEditingTransaction(tx)}
+                        className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
+                        title="नोंद बदला (Edit)"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => deleteTransaction(tx.id)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                        title="नोंद डिलीट करा"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
