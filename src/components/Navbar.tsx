@@ -1,10 +1,10 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Settings, Plus, FileSpreadsheet, Shield, Landmark } from 'lucide-react';
+import { Settings, Plus, FileSpreadsheet, Cloud, Landmark } from 'lucide-react';
 import { exportTransactionsToExcel } from '../utils/exportUtils';
 
 export const Navbar: React.FC = () => {
-  const { settings, setIsSettingsModalOpen, setIsAddTxModalOpen, transactions, totalIncome, currentBalance } = useApp();
+  const { settings, setIsSettingsModalOpen, setIsAddTxModalOpen, transactions, totalIncome, currentBalance, isCloudSynced } = useApp();
 
   return (
     <header className="bg-gradient-to-r from-[#1A237E] via-[#283593] to-[#FF6B00] text-white shadow-lg sticky top-0 z-30">
@@ -16,9 +16,15 @@ export const Navbar: React.FC = () => {
             <Landmark className="w-8 h-8 text-[#FFD700]" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{settings.mandalName}</h1>
               <span className="bg-amber-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full shadow">FY {settings.financialYear}</span>
+              <span className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full font-semibold border ${
+                isCloudSynced ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' : 'bg-amber-500/20 text-amber-200 border-amber-400/30'
+              }`}>
+                <Cloud className="w-3 h-3" />
+                {isCloudSynced ? 'Cloud Synced (Free)' : 'Connecting Cloud...'}
+              </span>
             </div>
             <p className="text-xs text-slate-200 font-medium">{settings.tagline}</p>
           </div>

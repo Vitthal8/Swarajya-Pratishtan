@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Member, Transaction, MandalSettings } from '../types';
 import { initialMembers, initialTransactions, initialSettings } from '../data/initialData';
+import { db } from '../firebase';
+import { collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, getDocs } from 'firebase/firestore';
 
 interface AppContextType {
   activeTab: string;
@@ -32,39 +34,18 @@ interface AppContextType {
   totalIncome: number;
   totalExpense: number;
   currentBalance: number;
+  isCloudSynced: boolean;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [isCloudSynced, setIsCloudSynced] = useState<boolean>(false);
 
-  const [members, setMembers] = useState<Member[]>(() => {
-    const saved = localStorage.getItem('swarajya_members');
-    if (!saved || saved.length < 10 || !saved.includes('प्रवीण परडे')) {
-      localStorage.setItem('swarajya_members', JSON.stringify(initialMembers));
-      return initialMembers;
-    }
-    return JSON.parse(saved);
-  });
-
-  const [transactions, setTransactions] = useState<Transaction[]>(() => {
-    const saved = localStorage.getItem('swarajya_transactions');
-    if (!saved || saved.length < 10 || !saved.includes('हनुमान नगर')) {
-      localStorage.setItem('swarajya_transactions', JSON.stringify(initialTransactions));
-      return initialTransactions;
-    }
-    return JSON.parse(saved);
-  });
-
-  const [settings, setSettings] = useState<MandalSettings>(() => {
-    const saved = localStorage.getItem('swarajya_settings');
-    if (!saved || !saved.includes('प्रवीण परडे')) {
-      localStorage.setItem('swarajya_settings', JSON.stringify(initialSettings));
-      return initialSettings;
-    }
-    return JSON.parse(saved);
-  });
+  const [members, setMembers] = useState<Member[]>(initialMembers);
+  const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
+  const [settings, setSettings] = useState<MandalSettings>(initialSettings);
 
   // Modal states
   const [isAddTxModalOpen, setIsAddTxModalOpen] = useState(false);
@@ -74,17 +55,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedReceiptTx, setSelectedReceiptTx] = useState<Transaction | null>(null);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
 
+  // Firebase Real-time Sync Effect
   useEffect(() => {
-    localStorage.setItem('swarajya_members', JSON.stringify(members));
-  }, [members]);
+    let unsubscribeMembers: () => void = () => {};
+    let unsubscribeTransactions: () => void = () => {};
 
-  useEffect(() => {
-    localStorage.setItem('swarajya_transactions', JSON.stringify(transactions));
-  }, [transactions]);
+    const initCloudSync = async () => {
+      try {
+        // 1. Settings Sync
+        const settingsRef = doc(db, 'settings', 'mandal_settings');
+        const settingsSnap = await getDoc(settingsRef);
+        if (settingsSnap.exists()) {
+          setSettings(settingsSnap.data() as MandalSettings);
+        } else {
+          await setDoc(settingsRef, initialSettings);
+        }
 
-  useEffect(() => {
-    localStorage.setItem('swarajya_settings', JSON.stringify(settings));
-  }, [settings]);
+        // 2. Members Real-time Listener
+        const membersColl = collection(db, 'members');
+        const membersSnap = await getDocs(membersColl);
+        if (membersSnap.empty) {
+          // Seed initial members
+          for (const m of initialMembers) {
+            await setDoc(doc(db, 'members', m.id), m);
+          }
+        }
+
+        unsubscribeMembers = onSnapshot(membersColl, (snapshot) => {
+          const cloudMembers: Member[] = [];
+          snapshot.forEach((docSnap) => {
+            cloudMembers.push(docSnap.data() as Member);
+          });
+          if (cloudMembers.length > 0) {
+            setMembers(cloudMembers);
+          }
+          setIsCloudSynced(true);
+        }, (error) => {
+          console.warn('Members sync offline fallback:', error);
+        });
+
+        // 3. Transactions Real-time Listener
+        const txColl = collection(db, 'transactions');
+        const txSnap = await getDocs(txColl);
+        if (txSnap.empty) {
+          // Seed initial transactions
+          for (const t of initialTransactions) {
+            await setDoc(doc(db, 'transactions', t.id), t);
+          }
+        }
+
+        unsubscribeTransactions = onSnapshot(txColl, (snapshot) => {
+          const cloudTxns: Transaction[] = [];
+          snapshot.forEach((docSnap) => {
+            cloudTxns.push(docSnap.data() as Transaction);
+          });
+          if (cloudTxns.length > 0) {
+            // Sort by date descending or ID
+            cloudTxns.sort((a, b) => b.date.localeCompare(a.date));
+            setTransactions(cloudTxns);
+          }
+          setIsCloudSynced(true);
+        }, (error) => {
+          console.warn('Transactions sync offline fallback:', error);
+        });
+
+      } catch (e) {
+        console.error('Firebase sync connection error, using local state:', e);
+      }
+    };
+
+    initCloudSync();
+
+    return () => {
+      unsubscribeMembers();
+      unsubscribeTransactions();
+    };
+  }, []);
 
   // Recalculate member contributions whenever transactions change
   useEffect(() => {
@@ -97,11 +143,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   }, [transactions]);
 
-  const updateSettings = (newSettings: MandalSettings) => {
+  const updateSettings = async (newSettings: MandalSettings) => {
     setSettings(newSettings);
+    try {
+      await setDoc(doc(db, 'settings', 'mandal_settings'), newSettings);
+    } catch (e) {
+      console.error('Error saving settings to cloud:', e);
+    }
   };
 
-  const addMember = (memberData: Omit<Member, 'id' | 'totalContribution'>) => {
+  const addMember = async (memberData: Omit<Member, 'id' | 'totalContribution'>) => {
     const newId = `M-${Math.floor(100 + Math.random() * 900)}`;
     const newMember: Member = {
       ...memberData,
@@ -109,31 +160,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       totalContribution: 0
     };
     setMembers(prev => [newMember, ...prev]);
+    try {
+      await setDoc(doc(db, 'members', newId), newMember);
+    } catch (e) {
+      console.error('Error adding member to cloud:', e);
+    }
   };
 
-  const updateMember = (id: string, updatedFields: Partial<Member>) => {
+  const updateMember = async (id: string, updatedFields: Partial<Member>) => {
     setMembers(prev => prev.map(m => m.id === id ? { ...m, ...updatedFields } : m));
+    try {
+      const memberRef = doc(db, 'members', id);
+      const target = members.find(m => m.id === id);
+      if (target) {
+        await setDoc(memberRef, { ...target, ...updatedFields }, { merge: true });
+      }
+    } catch (e) {
+      console.error('Error updating member in cloud:', e);
+    }
   };
 
-  const deleteMember = (id: string) => {
+  const deleteMember = async (id: string) => {
     setMembers(prev => prev.filter(m => m.id !== id));
+    try {
+      await deleteDoc(doc(db, 'members', id));
+    } catch (e) {
+      console.error('Error deleting member from cloud:', e);
+    }
   };
 
-  const addTransaction = (txData: Omit<Transaction, 'id'>) => {
+  const addTransaction = async (txData: Omit<Transaction, 'id'>) => {
     const newId = `TXN-${Math.floor(1000 + Math.random() * 9000)}`;
     const newTx: Transaction = {
       ...txData,
       id: newId
     };
     setTransactions(prev => [newTx, ...prev]);
+    try {
+      await setDoc(doc(db, 'transactions', newId), newTx);
+    } catch (e) {
+      console.error('Error adding transaction to cloud:', e);
+    }
   };
 
-  const updateTransaction = (id: string, updatedFields: Partial<Transaction>) => {
+  const updateTransaction = async (id: string, updatedFields: Partial<Transaction>) => {
     setTransactions(prev => prev.map(t => t.id === id ? { ...t, ...updatedFields } : t));
+    try {
+      const txRef = doc(db, 'transactions', id);
+      const target = transactions.find(t => t.id === id);
+      if (target) {
+        await setDoc(txRef, { ...target, ...updatedFields }, { merge: true });
+      }
+    } catch (e) {
+      console.error('Error updating transaction in cloud:', e);
+    }
   };
 
-  const deleteTransaction = (id: string) => {
+  const deleteTransaction = async (id: string) => {
     setTransactions(prev => prev.filter(t => t.id !== id));
+    try {
+      await deleteDoc(doc(db, 'transactions', id));
+    } catch (e) {
+      console.error('Error deleting transaction from cloud:', e);
+    }
   };
 
   const totalIncome = transactions
@@ -175,7 +264,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsSettingsModalOpen,
         totalIncome,
         totalExpense,
-        currentBalance
+        currentBalance,
+        isCloudSynced
       }}
     >
       {children}
