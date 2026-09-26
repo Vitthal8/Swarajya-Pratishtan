@@ -1,0 +1,72 @@
+import React from 'react';
+import { useApp } from '../context/AppContext';
+import { Settings, Plus, FileSpreadsheet, Shield, Landmark } from 'lucide-react';
+import { exportTransactionsToExcel } from '../utils/exportUtils';
+
+export const Navbar: React.FC = () => {
+  const { settings, setIsSettingsModalOpen, setIsAddTxModalOpen, transactions, totalIncome, currentBalance } = useApp();
+
+  return (
+    <header className="bg-gradient-to-r from-[#1A237E] via-[#283593] to-[#FF6B00] text-white shadow-lg sticky top-0 z-30">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col md:flex-row justify-between items-center gap-4">
+        
+        {/* Logo & Title */}
+        <div className="flex items-center gap-3">
+          <div className="bg-white/10 p-2.5 rounded-xl backdrop-blur-md border border-white/20 shadow-inner flex items-center justify-center">
+            <Landmark className="w-8 h-8 text-[#FFD700]" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{settings.mandalName}</h1>
+              <span className="bg-amber-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full shadow">FY {settings.financialYear}</span>
+            </div>
+            <p className="text-xs text-slate-200 font-medium">{settings.tagline}</p>
+          </div>
+        </div>
+
+        {/* Quick Balance & Action Buttons */}
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
+          <div className="hidden lg:flex items-center gap-4 bg-white/10 backdrop-blur-sm px-4 py-1.5 rounded-xl border border-white/10 text-sm">
+            <div>
+              <span className="text-slate-300 text-xs block">Total Collection</span>
+              <span className="font-bold text-emerald-300">₹{totalIncome.toLocaleString('en-IN')}</span>
+            </div>
+            <div className="h-6 w-px bg-white/20"></div>
+            <div>
+              <span className="text-slate-300 text-xs block">Net Balance</span>
+              <span className={`font-bold ${currentBalance >= 0 ? 'text-amber-300' : 'text-rose-300'}`}>
+                ₹{currentBalance.toLocaleString('en-IN')}
+              </span>
+            </div>
+          </div>
+
+          <button
+            onClick={() => exportTransactionsToExcel(transactions)}
+            className="flex items-center gap-1.5 bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition shadow-sm"
+            title="Export Ledger to Excel"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-300" />
+            <span className="hidden sm:inline">Export Excel</span>
+          </button>
+
+          <button
+            onClick={() => setIsSettingsModalOpen(true)}
+            className="flex items-center gap-1.5 bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition shadow-sm"
+            title="Mandal Settings"
+          >
+            <Settings className="w-4 h-4 text-slate-200" />
+          </button>
+
+          <button
+            onClick={() => setIsAddTxModalOpen(true)}
+            className="flex items-center gap-1.5 bg-[#FF6B00] hover:bg-[#e05e00] text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-md transition transform active:scale-95"
+          >
+            <Plus className="w-4 h-4 stroke-[3]" />
+            <span>Add Entry</span>
+          </button>
+        </div>
+
+      </div>
+    </header>
+  );
+};
