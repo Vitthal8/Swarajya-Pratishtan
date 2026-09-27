@@ -35,6 +35,8 @@ interface AppContextType {
   totalExpense: number;
   currentBalance: number;
   isCloudSynced: boolean;
+  isSyncing: boolean;
+  manualSync: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -42,6 +44,7 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [isCloudSynced, setIsCloudSynced] = useState<boolean>(false);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   const [members, setMembers] = useState<Member[]>(initialMembers);
   const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
@@ -54,6 +57,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [selectedReceiptTx, setSelectedReceiptTx] = useState<Transaction | null>(null);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+
+  // Manual & Auto Cloud Sync function
+  const manualSync = async () => {
+    setIsSyncing(true);
+    try {
+      // 1. Sync Settings
+      const settingsRef = doc(db, 'settings', 'mandal_settings');
+      const settingsSnap = await getDoc(settingsRef);
+      if (settingsSnap.exists()) {
+        setSettings(settingsSnap.data() as MandalSettings);
+      }
+
+      // 2. Sync Members
+      const membersColl = collection(db, 'members');
+      const membersSnap = await getDocs(membersColl);
+      if (!membersSnap.empty) {
+        const cloudMembers: Member[] = [];
+        membersSnap.forEach((docSnap) => {
+          cloudMembers.push(docSnap.data() as Member);
+        });
+        setMembers(cloudMembers);
+      }
+
+      // 3. Sync Transactions
+      const txColl = collection(db, 'transactions');
+      const txSnap = await getDocs(txColl);
+      if (!txSnap.empty) {
+        const cloudTxns: Transaction[] = [];
+        txSnap.forEach((docSnap) => {
+          cloudTxns.push(docSnap.data() as Transaction);
+        });
+        cloudTxns.sort((a, b) => b.date.localeCompare(a.date));
+        setTransactions(cloudTxns);
+      }
+
+      setIsCloudSynced(true);
+    } catch (e) {
+      console.error('Manual sync error:', e);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   // Firebase Real-time Sync Effect
   useEffect(() => {
@@ -265,7 +310,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         totalIncome,
         totalExpense,
         currentBalance,
-        isCloudSynced
+        isCloudSynced,
+        isSyncing,
+        manualSync
       }}
     >
       {children}

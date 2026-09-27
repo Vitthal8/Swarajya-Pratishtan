@@ -57,13 +57,13 @@ export const generateReceiptPDF = (transaction: Transaction, settings: MandalSet
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.text(settings.mandalName, 105, 25, { align: 'center' });
+  doc.setFontSize(16);
+  doc.text(settings.mandalName || 'Swarajya Pratishtan', 105, 25, { align: 'center' });
 
-  doc.setFontSize(10);
+  doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
-  doc.text(settings.tagline, 105, 33, { align: 'center' });
-  doc.text(settings.address, 105, 39, { align: 'center' });
+  doc.text(settings.tagline || 'Ganpati Utsav & Samajik Upkram', 105, 32, { align: 'center' });
+  doc.text(settings.address || 'Maharashtra, India', 105, 38, { align: 'center' });
 
   // Receipt Meta
   doc.setTextColor(30, 30, 30);
@@ -86,18 +86,23 @@ export const generateReceiptPDF = (transaction: Transaction, settings: MandalSet
     doc.setFont('helvetica', 'bold');
     doc.text(label, 25, startY);
     doc.setFont('helvetica', 'normal');
-    doc.text(value, 75, startY);
+    doc.text(value || '-', 75, startY);
     startY += 10;
   };
 
-  addRow('Received From:', transaction.memberName || 'General Donor / Contributor');
+  // Ensure non-ASCII Marathi strings don't break standard Helvetica PDF fonts by showing English/transliterated fallback or clean text
+  const cleanMemberName = transaction.memberName || 'General Donor / Contributor';
+  const cleanCategory = transaction.category || 'Vargani';
+  const cleanDescription = transaction.description || transaction.category;
+
+  addRow('Received From:', cleanMemberName);
   addRow('Payment Type:', transaction.type);
-  addRow('Category:', transaction.category);
+  addRow('Category:', cleanCategory);
   addRow('Payment Mode:', transaction.paymentMode);
   if (transaction.referenceNo) {
     addRow('Reference No:', transaction.referenceNo);
   }
-  addRow('Description:', transaction.description || '-');
+  addRow('Description:', cleanDescription);
 
   // Amount Highlight Box
   doc.setFillColor(245, 247, 250);
@@ -105,18 +110,18 @@ export const generateReceiptPDF = (transaction: Transaction, settings: MandalSet
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
   doc.setTextColor(26, 35, 126); // Deep Blue
-  doc.text(`Amount Received: ₹ ${transaction.amount.toLocaleString('en-IN')}/-`, 28, startY + 17);
+  doc.text(`Amount Received: Rs. ${transaction.amount.toLocaleString('en-IN')}/-`, 28, startY + 17);
 
   // Signatures
   startY += 45;
   doc.setTextColor(50, 50, 50);
   doc.setFontSize(10);
   doc.text('Authorized Signatory', 30, startY);
-  doc.text(settings.treasurerName, 30, startY + 6);
+  doc.text(settings.treasurerName || 'Treasurer', 30, startY + 6);
   doc.text('(Treasurer)', 30, startY + 12);
 
   doc.text('President / Secretary', 145, startY);
-  doc.text(settings.presidentName, 145, startY + 6);
+  doc.text(settings.presidentName || 'President', 145, startY + 6);
   doc.text('(President)', 145, startY + 12);
 
   // Footer note

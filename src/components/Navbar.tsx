@@ -1,10 +1,10 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Settings, Plus, FileSpreadsheet, Cloud, Landmark } from 'lucide-react';
+import { Settings, Plus, FileSpreadsheet, Cloud, Landmark, RefreshCw } from 'lucide-react';
 import { exportTransactionsToExcel } from '../utils/exportUtils';
 
 export const Navbar: React.FC = () => {
-  const { settings, setIsSettingsModalOpen, setIsAddTxModalOpen, transactions, totalIncome, currentBalance, isCloudSynced } = useApp();
+  const { settings, setIsSettingsModalOpen, setIsAddTxModalOpen, transactions, totalIncome, currentBalance, isCloudSynced, isSyncing, manualSync } = useApp();
 
   return (
     <header className="bg-gradient-to-r from-[#1A237E] via-[#283593] to-[#FF6B00] text-white shadow-lg sticky top-0 z-30">
@@ -19,12 +19,17 @@ export const Navbar: React.FC = () => {
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{settings.mandalName}</h1>
               <span className="bg-amber-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full shadow">FY {settings.financialYear}</span>
-              <span className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full font-semibold border ${
-                isCloudSynced ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' : 'bg-amber-500/20 text-amber-200 border-amber-400/30'
-              }`}>
-                <Cloud className="w-3 h-3" />
-                {isCloudSynced ? 'Cloud Synced (Free)' : 'Connecting Cloud...'}
-              </span>
+              <button
+                onClick={manualSync}
+                disabled={isSyncing}
+                className={`inline-flex items-center gap-1.5 text-[11px] px-3 py-1 rounded-full font-semibold border transition shadow-sm ${
+                  isCloudSynced ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border-emerald-400/30' : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border-amber-400/30'
+                }`}
+                title="Click to Manual Sync with Cloud"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                {isSyncing ? 'Syncing...' : (isCloudSynced ? 'Synced (Manual/Auto)' : 'Sync Now')}
+              </button>
             </div>
             <p className="text-xs text-slate-200 font-medium">{settings.tagline}</p>
           </div>
