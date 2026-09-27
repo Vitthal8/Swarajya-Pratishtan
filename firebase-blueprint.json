@@ -1,0 +1,88 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered app user with phone and PIN",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "pin": { "type": "string" },
+        "role": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "name", "phone", "pin", "role", "createdAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Mandal member entity",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "role": { "type": "string" },
+        "address": { "type": "string" },
+        "joinDate": { "type": "string" },
+        "totalContribution": { "type": "number" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "name", "phone", "role", "address", "joinDate", "totalContribution", "status"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Financial income or expense transaction",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "type": { "type": "string" },
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMode": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "description": { "type": "string" },
+        "receiptUrl": { "type": "string" },
+        "referenceNo": { "type": "string" }
+      },
+      "required": ["id", "date", "type", "category", "amount", "paymentMode", "description"]
+    },
+    "MandalSettings": {
+      "title": "MandalSettings",
+      "description": "Mandal basic profile and configuration",
+      "type": "object",
+      "properties": {
+        "mandalName": { "type": "string" },
+        "tagline": { "type": "string" },
+        "address": { "type": "string" },
+        "presidentName": { "type": "string" },
+        "treasurerName": { "type": "string" },
+        "secretaryName": { "type": "string" },
+        "financialYear": { "type": "string" },
+        "upiId": { "type": "string" },
+        "phone": { "type": "string" }
+      },
+      "required": ["mandalName", "financialYear"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Application user profiles with phone and login PIN"
+    },
+    "/members/{memberId}": {
+      "schema": "Member",
+      "description": "Mandal member directory"
+    },
+    "/transactions/{transactionId}": {
+      "schema": "Transaction",
+      "description": "Ledger transactions"
+    },
+    "/settings/{settingId}": {
+      "schema": "MandalSettings",
+      "description": "Mandal general settings"
+    }
+  }
+}

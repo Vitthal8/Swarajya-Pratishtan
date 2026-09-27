@@ -55,3 +55,14 @@ export interface MandalSettings {
   upiId: string;
   phone: string;
 }
+
+export type AppUserRole = 'admin' | 'president' | 'treasurer' | 'secretary' | 'member';
+
+export interface AppUser {
+  id: string; // usually phone number or generated ID
+  name: string;
+  phone: string;
+  pin: string; // 4 or 6-digit secure PIN
+  role: AppUserRole;
+  createdAt: string;
+}

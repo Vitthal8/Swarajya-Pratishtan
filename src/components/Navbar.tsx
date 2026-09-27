@@ -1,10 +1,22 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Settings, Plus, FileSpreadsheet, Cloud, Landmark, RefreshCw } from 'lucide-react';
+import { Settings, Plus, FileSpreadsheet, Cloud, Landmark, RefreshCw, User, LogOut } from 'lucide-react';
 import { exportTransactionsToExcel } from '../utils/exportUtils';
 
 export const Navbar: React.FC = () => {
-  const { settings, setIsSettingsModalOpen, setIsAddTxModalOpen, transactions, totalIncome, currentBalance, isCloudSynced, isSyncing, manualSync } = useApp();
+  const { 
+    settings, 
+    setIsSettingsModalOpen, 
+    setIsAddTxModalOpen, 
+    transactions, 
+    totalIncome, 
+    currentBalance, 
+    isCloudSynced, 
+    isSyncing, 
+    manualSync,
+    currentUser,
+    logoutUser
+  } = useApp();
 
   return (
     <header className="bg-gradient-to-r from-[#1A237E] via-[#283593] to-[#FF6B00] text-white shadow-lg sticky top-0 z-30">
@@ -36,7 +48,7 @@ export const Navbar: React.FC = () => {
         </div>
 
         {/* Quick Balance & Action Buttons */}
-        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
+        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto justify-end">
           <div className="hidden lg:flex items-center gap-4 bg-white/10 backdrop-blur-sm px-4 py-1.5 rounded-xl border border-white/10 text-sm">
             <div>
               <span className="text-slate-300 text-xs block">Total Collection</span>
@@ -50,6 +62,24 @@ export const Navbar: React.FC = () => {
               </span>
             </div>
           </div>
+
+          {/* User profile & Logout */}
+          {currentUser && (
+            <div className="flex items-center gap-2 bg-white/15 px-3 py-1.5 rounded-xl border border-white/20 text-xs">
+              <User className="w-3.5 h-3.5 text-[#FFD700]" />
+              <div className="hidden sm:block text-left leading-tight">
+                <span className="font-bold block truncate max-w-[110px]">{currentUser.name}</span>
+                <span className="text-[10px] text-orange-200 uppercase font-semibold">{currentUser.role}</span>
+              </div>
+              <button
+                onClick={logoutUser}
+                title="लॉगआउट करा (Logout)"
+                className="ml-1 p-1 hover:bg-white/20 rounded-lg text-slate-200 hover:text-white transition"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           <button
             onClick={() => exportTransactionsToExcel(transactions)}

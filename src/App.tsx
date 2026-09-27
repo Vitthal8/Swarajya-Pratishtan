@@ -16,6 +16,7 @@ import { AddTransactionModal } from './components/AddTransactionModal';
 import { AddMemberModal } from './components/AddMemberModal';
 import { ReceiptModal } from './components/ReceiptModal';
 import { SettingsModal } from './components/SettingsModal';
+import { AuthModal } from './components/AuthModal';
 
 const MainContent: React.FC = () => {
   const { activeTab } = useApp();
@@ -49,6 +50,7 @@ export default function App() {
         <AddMemberModal />
         <ReceiptModal />
         <SettingsModal />
+        <AuthModal />
       </div>
     </AppProvider>
   );
