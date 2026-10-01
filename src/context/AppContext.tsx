@@ -1,8 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { Member, Transaction, MandalSettings, AppUser, AppUserRole } from '../types';
 import { initialMembers, initialTransactions, initialSettings } from '../data/initialData';
 import { db } from '../firebase';
-import { collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, getDocs } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, getDocs, addDoc, serverTimestamp } from 'firebase/firestore';
 
 interface AppContextType {
   activeTab: string;
@@ -353,16 +353,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Recalculate member contributions whenever transactions change
-  useEffect(() => {
-    setMembers(prevMembers => 
-      prevMembers.map(member => {
-        const memberTxns = transactions.filter(t => t.memberId === member.id && t.type === 'Income');
-        const total = memberTxns.reduce((sum, t) => sum + t.amount, 0);
-        return { ...member, totalContribution: total };
-      })
-    );
-  }, [transactions]);
+  // Derive member contributions at render time (single source of truth).
+  // Previously this was a useEffect that wrote totals back into member state,
+  // causing an extra render cycle and a persisted duplicate of derived data.
+  const membersWithTotals = useMemo<Member[]>(() => {
+    const totals = new Map<string, number>();
+    for (const t of transactions) {
+      if (t.type === 'Income' && t.memberId) {
+        totals.set(t.memberId, (totals.get(t.memberId) ?? 0) + t.amount);
+      }
+    }
+    return members.map(m => ({ ...m, totalContribution: totals.get(m.id) ?? 0 }));
+  }, [members, transactions]);
 
   const updateSettings = async (newSettings: MandalSettings) => {
     setSettings(newSettings);
@@ -374,18 +376,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addMember = async (memberData: Omit<Member, 'id' | 'totalContribution'>) => {
-    const newId = `M-${Math.floor(100 + Math.random() * 900)}`;
-    const newMember: Member = {
+    // Firestore-generated IDs are collision-free (unlike Math.random()).
+    const memberRef = await addDoc(collection(db, 'members'), {
       ...memberData,
-      id: newId,
-      totalContribution: 0
-    };
+      totalContribution: 0,
+      createdAt: serverTimestamp(),
+    });
+    const newMember: Member = { ...memberData, id: memberRef.id, totalContribution: 0 };
     setMembers(prev => [newMember, ...prev]);
-    try {
-      await setDoc(doc(db, 'members', newId), newMember);
-    } catch (e) {
-      console.error('Error adding member to cloud:', e);
-    }
   };
 
   const updateMember = async (id: string, updatedFields: Partial<Member>) => {
@@ -411,17 +409,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addTransaction = async (txData: Omit<Transaction, 'id'>) => {
-    const newId = `TXN-${Math.floor(1000 + Math.random() * 9000)}`;
-    const newTx: Transaction = {
+    // Firestore-generated IDs are collision-free (unlike Math.random()).
+    const txRef = await addDoc(collection(db, 'transactions'), {
       ...txData,
-      id: newId
-    };
+      createdBy: currentUser?.id ?? null,
+      createdAt: serverTimestamp(),
+    });
+    const newTx: Transaction = { ...txData, id: txRef.id };
     setTransactions(prev => [newTx, ...prev]);
-    try {
-      await setDoc(doc(db, 'transactions', newId), newTx);
-    } catch (e) {
-      console.error('Error adding transaction to cloud:', e);
-    }
   };
 
   const updateTransaction = async (id: string, updatedFields: Partial<Transaction>) => {
@@ -446,13 +441,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const totalIncome = transactions
-    .filter(t => t.type === 'Income')
-    .reduce((sum, t) => sum + t.amount, 0);
+  const totalIncome = useMemo(
+    () => transactions.filter(t => t.type === 'Income').reduce((sum, t) => sum + t.amount, 0),
+    [transactions]
+  );
 
-  const totalExpense = transactions
-    .filter(t => t.type === 'Expense')
-    .reduce((sum, t) => sum + t.amount, 0);
+  const totalExpense = useMemo(
+    () => transactions.filter(t => t.type === 'Expense').reduce((sum, t) => sum + t.amount, 0),
+    [transactions]
+  );
 
   const currentBalance = totalIncome - totalExpense;
 
@@ -461,7 +458,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         activeTab,
         setActiveTab,
-        members,
+        members: membersWithTotals,
         transactions,
         settings,
         updateSettings,
