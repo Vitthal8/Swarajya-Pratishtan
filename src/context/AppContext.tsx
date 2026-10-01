@@ -140,16 +140,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   // Authentication state
-  const [currentUser, setCurrentUser] = useState<AppUser | null>(() => {
-    try {
-      const stored = localStorage.getItem('hisabpro_current_user');
-      if (stored) return JSON.parse(stored);
-    } catch (e) {
-      console.error('Failed reading user session:', e);
-    }
-    // No default logged-in user: the app must authenticate before use.
-    return null;
-  });
+  // Firebase Auth is the authentication source of truth. localStorage is cache only.
+  const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
 
   const [members, setMembers] = useState<Member[]>(() => {
     try {
