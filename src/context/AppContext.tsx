@@ -44,50 +44,6 @@ export function normalizeSettings(raw: unknown): MandalSettings {
   return { ...DEFAULT_SETTINGS, ...(typeof raw === 'object' && raw ? raw : {}) } as MandalSettings;
 }
 
-/**
- * Validate registration input BEFORE any Firestore write happens.
- * Previously a duplicate-phone error was swallowed by the outer catch and
- * treated as an offline fallback, silently creating a local-only account.
- */
-export function validateRegistration(input: { name?: string; phone?: string; pin?: string; confirmPin?: string }): { ok: true } | { ok: false; error: string } {
-  const cleanPhone = (input.phone ?? '').trim().replace(/\D/g, '').slice(-10);
-  if (!input.name || input.name.trim().length < 2) {
-    return { ok: false, error: 'कृपया पूर्ण नाव प्रविष्ट करा.' };
-  }
-  if (cleanPhone.length !== 10) {
-    return { ok: false, error: 'कृपया १० अंकी वैध मोबाईल नंबर प्रविष्ट करा.' };
-  }
-  if (!input.pin || !/^\d{4,8}$/.test(input.pin.trim())) {
-    return { ok: false, error: 'सुरक्षा पिन किमान ४ अंकांचा असावा.' };
-  }
-  if (input.confirmPin !== undefined && input.pin !== input.confirmPin) {
-    return { ok: false, error: 'पासवर्ड / पिन जुळत नाही. कृपया तपासा.' };
-  }
-  return { ok: true };
-}
-
-/**
- * Safe fallback settings. Previously the app initialized with `{} as MandalSettings`,
- * which rendered "undefined" in the receipt PDF header and crashed any consumer
- * that touched these fields. The real values come from Firestore/localStorage/seed.
- */
-export const DEFAULT_SETTINGS: MandalSettings = {
-  mandalName: 'श्री स्वराज्य प्रतिष्ठान (रजि.)',
-  tagline: 'संस्कृती जतन आणि सामाजिक बांधिलकी',
-  address: 'पुणे',
-  presidentName: '',
-  treasurerName: '',
-  secretaryName: '',
-  financialYear: '',
-  upiId: '',
-  phone: '',
-};
-
-/** Merge stored/partial settings over defaults so no field is ever undefined. */
-export function normalizeSettings(raw: unknown): MandalSettings {
-  return { ...DEFAULT_SETTINGS, ...(typeof raw === 'object' && raw ? raw : {}) } as MandalSettings;
-}
-
 interface AppContextType {
   activeTab: string;
   setActiveTab: (tab: string) => void;
