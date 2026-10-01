@@ -1,8 +1,25 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { Member, Transaction, MandalSettings, AppUser, AppUserRole } from '../types';
-import { initialMembers, initialTransactions, initialSettings } from '../data/initialData';
+// Seed/demo data is dev-only and heavy (~600 lines); load it lazily so it
+// never enters the production critical path or the main bundle.
+type SeedData = typeof import('../data/initialData');
+const loadSeedData = (): Promise<SeedData> => import('../data/initialData');
 import { db } from '../firebase';
-import { collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, getDocs, addDoc, serverTimestamp } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  setDoc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  query,
+  where,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
 
 // ---- Security helpers -------------------------------------------------------
 // PINs are never stored or compared in plaintext. We store a salted SHA-256
@@ -116,7 +133,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {
       console.error('Error loading members cache:', e);
     }
-    return initialMembers;
+    // Empty by default; cloud sync (or first-run seeding below) populates data.
+    return [];
   });
 
   const [transactions, setTransactions] = useState<Transaction[]>(() => {
@@ -126,7 +144,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {
       console.error('Error loading transactions cache:', e);
     }
-    return initialTransactions;
+    return [];
   });
 
   const [settings, setSettings] = useState<MandalSettings>(() => {
@@ -322,6 +340,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else {
           // Check local settings first before overwriting with initialSettings
           const currentLocalSettings = localStorage.getItem('hisabpro_settings');
+          const { initialSettings } = await loadSeedData();
           const toSave = currentLocalSettings ? JSON.parse(currentLocalSettings) : initialSettings;
           await setDoc(settingsRef, toSave);
         }
@@ -332,10 +351,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const hasSeededMembers = localStorage.getItem('hisabpro_seeded_members');
         
         if (membersSnap.empty && !hasSeededMembers) {
-          // Seed initial members only once on very first install
+          // First-run bootstrap ONLY: seed demo members once, then never again.
+          const { initialMembers } = await loadSeedData();
+          const batch = writeBatch(db);
           for (const m of initialMembers) {
-            await setDoc(doc(db, 'members', m.id), m);
+            batch.set(doc(db, 'members', m.id), m);
           }
+          await batch.commit();
           localStorage.setItem('hisabpro_seeded_members', 'true');
         }
 
@@ -359,10 +381,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const hasSeededTxns = localStorage.getItem('hisabpro_seeded_txns');
 
         if (txSnap.empty && !hasSeededTxns) {
-          // Seed initial transactions only once on first run
+          // First-run bootstrap ONLY: seed demo transactions in one atomic batch.
+          const { initialTransactions } = await loadSeedData();
+          const batch = writeBatch(db);
           for (const t of initialTransactions) {
-            await setDoc(doc(db, 'transactions', t.id), t);
+            batch.set(doc(db, 'transactions', t.id), t);
           }
+          await batch.commit();
           localStorage.setItem('hisabpro_seeded_txns', 'true');
         }
 
