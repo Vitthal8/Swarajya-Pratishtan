@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { X, Settings as SettingsIcon, Lock, KeyRound } from 'lucide-react';
 
 export const SettingsModal: React.FC = () => {
-  const { isSettingsModalOpen, setIsSettingsModalOpen, settings, updateSettings } = useApp();
+  const { isSettingsModalOpen, setIsSettingsModalOpen, settings, updateSettings, currentUser } = useApp();
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
@@ -40,7 +40,8 @@ export const SettingsModal: React.FC = () => {
 
   const handlePasswordSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (passwordInput === '797733') {
+    // Gate against the logged-in user's own PIN (kept out of source code).
+    if (currentUser?.pin && passwordInput === currentUser.pin) {
       setIsAuthenticated(true);
       setPasswordError(false);
     } else {

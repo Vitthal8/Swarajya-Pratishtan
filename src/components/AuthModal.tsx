@@ -61,6 +61,9 @@ export const AuthModal: React.FC = () => {
       });
       if (!res.success) {
         setError(res.error || 'नोंदणी अयशस्वी झाली.');
+      } else if (res.error) {
+        // success:true with an error message = offline fallback; surface the warning.
+        setError(res.error);
       }
     } catch (err: any) {
       setError('नोंदणी दरम्यान त्रुटी आली.');
@@ -151,7 +154,6 @@ export const AuthModal: React.FC = () => {
                 <label className="block text-xs font-bold text-slate-700">
                   सुरक्षा पिन / पासवर्ड (PIN) *
                 </label>
-                <span className="text-[10px] text-orange-600 font-semibold">मास्टर पिन: 797733</span>
               </div>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -177,13 +179,13 @@ export const AuthModal: React.FC = () => {
               <span>{isLoading ? 'पडताळणी करत आहे...' : 'लॉगिन करा (Login)'}</span>
             </button>
 
-            {/* Quick Demo Credentials */}
+            {/* Help note — credentials are never shown in the UI */}
             <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200/80 text-[11px] text-amber-900 space-y-1">
               <span className="font-bold flex items-center gap-1.5">
                 <KeyRound className="w-3.5 h-3.5 text-amber-600" />
-                जलद लॉगिन (Quick Access):
+                मदत (Help):
               </span>
-              <p>कोणताही मोबाईल नंबर आणि पिन <span className="font-mono font-bold bg-amber-200/60 px-1.5 py-0.5 rounded text-amber-950">797733</span> वापरून थेट अध्यक्ष/ॲडमीन म्हणून लॉगिन करू शकता.</p>
+              <p>अकाउंटसाठी मंडळ सचिव / कोशाध्याक्ष यांच्याकडून आपला मोबाईल नंबर व पिन मिळवा. पहिल्यांदा वापरत असाल तर "नोंदणी करा" वापरा.</p>
             </div>
           </form>
         ) : (

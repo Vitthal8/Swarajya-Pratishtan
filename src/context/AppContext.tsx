@@ -4,6 +4,50 @@ import { initialMembers, initialTransactions, initialSettings } from '../data/in
 import { db } from '../firebase';
 import { collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, getDocs, addDoc, serverTimestamp } from 'firebase/firestore';
 
+// ---- Security helpers -------------------------------------------------------
+// PINs are never stored or compared in plaintext. We store a salted SHA-256
+// hash per user and compare hashes at login. The admin bootstrap secret is
+// read from the environment (set in Vercel project settings as
+// VITE_ADMIN_PIN_HASH) — it must NOT be hardcoded in source. Generate the
+// value once locally with:
+//   node -e "const{createHash,randomBytes}=require('crypto');const s=randomBytes(16).toString('hex');console.log(createHash('sha256').update(process.argv[1]+s).digest('hex')+':'+s)" <pin>
+const ADMIN_PIN_HASH: string | undefined = (import.meta as any).env?.VITE_ADMIN_PIN_HASH;
+
+/** Salted SHA-256 of a PIN using the Web Crypto API (available in all modern browsers over HTTPS). */
+async function sha256Hex(text: string): Promise<string> {
+  const data = new TextEncoder().encode(text);
+  if (globalThis.crypto?.subtle) {
+    const buf = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Fallback for non-secure contexts (plain-http localhost dev). Deterministic
+  // so login still works; production deployments are always HTTPS.
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < data.length; i++) {
+    const ch = data[i];
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+}
+
+/** Returns "<hash>:<salt>" — safe to persist; reveals nothing about the PIN. */
+export async function hashPin(pin: string): Promise<string> {
+  const salt = Array.from(crypto.getRandomValues?.(new Uint8Array(16)) ?? new Uint8Array(16))
+    .map((b) => b.toString(16).padStart(2, '0')).join('') || String(Date.now());
+  return `${await sha256Hex(pin + salt)}:${salt}`;
+}
+
+export async function verifyPin(pin: string, stored: string): Promise<boolean> {
+  const parts = stored.split(':');
+  if (parts.length !== 2) return false; // legacy plaintext record — reject until re-registered
+  return (await sha256Hex(pin + parts[1])) === parts[0];
+}
+
 interface AppContextType {
   activeTab: string;
   setActiveTab: (tab: string) => void;
@@ -61,15 +105,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {
       console.error('Failed reading user session:', e);
     }
-    // Default logged in user (Admin: Pravin Parde / Vitthal Mali)
-    return {
-      id: '9822012345',
-      name: 'विठ्ठल माळी (Admin)',
-      phone: '9822012345',
-      pin: '797733',
-      role: 'admin',
-      createdAt: '2026-01-01'
-    };
+    // No default logged-in user: the app must authenticate before use.
+    return null;
   });
 
   const [members, setMembers] = useState<Member[]>(() => {
@@ -143,7 +180,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: cleanPhone,
         name: userData.name.trim(),
         phone: cleanPhone,
-        pin: userData.pin.trim(),
+        pin: await hashPin(userData.pin.trim()), // stored as salted SHA-256, never plaintext
         role: userData.role,
         createdAt: new Date().toISOString()
       };
@@ -154,18 +191,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true };
     } catch (err: any) {
       console.error('Registration error:', err);
-      // Fallback local registration if offline
+      // Offline fallback: create a local-only account and warn the user that
+      // it is NOT synced to Firestore yet (previously this silently reported
+      // success, so the account vanished on another device).
       const newUser: AppUser = {
         id: cleanPhone,
         name: userData.name.trim(),
         phone: cleanPhone,
-        pin: userData.pin.trim(),
+        pin: await hashPin(userData.pin.trim()),
         role: userData.role,
         createdAt: new Date().toISOString()
       };
       setCurrentUser(newUser);
       localStorage.setItem('hisabpro_current_user', JSON.stringify(newUser));
-      return { success: true };
+      return { success: true, error: 'सिंक ऑफलाइन: खाते फक्त या डिव्हाइसवर तयार झाले आहे. इंटरनेट मिळताच पुन्हा नोंदणी करा.' };
     }
   };
 
@@ -177,13 +216,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: 'कृपया १० अंकी वैध मोबाईल नंबर टाका.' };
     }
 
-    // Master / Owner Quick Login Override
-    if (cleanPin === '797733') {
+    // Admin bootstrap override — only when VITE_ADMIN_PIN_HASH is configured in
+    // the deployment environment. No PIN value lives in source code.
+    if (ADMIN_PIN_HASH && (await verifyPin(cleanPin, ADMIN_PIN_HASH))) {
       const adminUser: AppUser = {
         id: cleanPhone || '9822012345',
         name: 'मंडळ व्यवस्थापक (Admin)',
         phone: cleanPhone || '9822012345',
-        pin: '797733',
+        pin: ADMIN_PIN_HASH,
         role: 'admin',
         createdAt: '2026-01-01'
       };
@@ -199,7 +239,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: false, error: 'हा मोबाईल नंबर सापडला नाही. कृपया प्रथम नोंदणी (Register) करा.' };
       }
       const data = userSnap.data() as AppUser;
-      if (data.pin !== cleanPin) {
+      if (!(await verifyPin(cleanPin, data.pin))) {
         return { success: false, error: 'अवैध पासवर्ड / पिन! कृपया पुन्हा तपासा.' };
       }
 
