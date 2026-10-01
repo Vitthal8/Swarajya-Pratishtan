@@ -7,35 +7,38 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Admin bootstrap: only the very first user may register, and must claim
-    // the pre-agreed admin phone number. After that, writes are locked down.
-    function canBootstrapAdmin() {
-      return !exists(/databases/$(database)/documents/users/9822012345)
-        && request.resource.data.role == 'admin';
+    function staff() {
+      return signedIn()
+        && request.auth.token.role in ['admin', 'president', 'treasurer', 'secretary'];
     }
 
     match /users/{userId} {
-      allow read: if signedIn();
-      allow create: if canBootstrapAdmin();
-      allow update, delete: if signedIn() && request.auth.uid == userId;
+      // Users can only read their own profile. All profile creation/role changes
+      // happen through the trusted server using Firebase Admin SDK.
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create, delete: if false;
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.pinHash == resource.data.pinHash;
     }
 
-    // Financial data: any signed-in user may read; only staff may mutate.
-    // TODO: enforce role checks server-side (Cloud Function / custom claims),
-    // since client-set roles are not trustworthy.
+    // Members and financial records are readable to authenticated users.
+    // Mutations are restricted to trusted staff roles carried in Firebase Auth
+    // custom claims. Clients cannot self-promote by editing Firestore data.
     match /members/{memberId} {
       allow read: if signedIn();
-      allow write: if signedIn();
+      allow write: if staff();
     }
 
     match /transactions/{txnId} {
       allow read: if signedIn();
-      allow write: if signedIn();
+      allow write: if staff();
     }
 
     match /settings/{docId} {
       allow read: if signedIn();
-      allow write: if signedIn();
+      allow write: if staff();
     }
 
     match /{document=**} {
