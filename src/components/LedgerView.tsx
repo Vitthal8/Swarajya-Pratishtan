@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Receipt, Search, Plus, FileSpreadsheet, Trash2, Pencil, FileText, Image as ImageIcon, Filter } from 'lucide-react';
 import { exportTransactionsToExcel } from '../utils/exportUtils';
+import { ConfirmDialog } from './ConfirmDialog';
 
 export const LedgerView: React.FC = () => {
   const { transactions, deleteTransaction, setIsAddTxModalOpen, setEditingTransaction, setSelectedReceiptTx } = useApp();
@@ -9,6 +10,24 @@ export const LedgerView: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState<'All' | 'Income' | 'Expense'>('All');
   const [modeFilter, setModeFilter] = useState<string>('All');
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  // Confirmation before permanently deleting a financial record (was instant).
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleteBusy(true);
+    try {
+      await deleteTransaction(pendingDelete.id);
+      setPendingDelete(null);
+      setDeleteError(null);
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : 'डिलीट अयशस्वी झाले.');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   const filteredTransactions = transactions.filter(t => {
     const matchesSearch = t.description.toLowerCase().includes(searchTerm.toLowerCase()) || 
@@ -175,7 +194,7 @@ export const LedgerView: React.FC = () => {
                         <Pencil className="w-4 h-4" />
                       </button>
                       <button
-                        onClick={() => deleteTransaction(tx.id)}
+                        onClick={() => { setDeleteError(null); setPendingDelete({ id: tx.id, label: `${tx.description || tx.category} — ₹${tx.amount.toLocaleString('en-IN')}` }); }}
                         className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
                         title="नोंद डिलीट करा"
                       >
@@ -231,6 +250,20 @@ export const LedgerView: React.FC = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="नोंद डिलीट करायची?"
+        message={pendingDelete ? `"${pendingDelete.label}" ही नोंद कायमची हटवली जाईल. हे पूर्ववत करता येणार नाही.` : ''}
+        busy={deleteBusy}
+        onConfirm={confirmDelete}
+        onCancel={() => { setPendingDelete(null); setDeleteError(null); }}
+      />
+      {deleteError && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] bg-rose-600 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-lg">
+          {deleteError}
         </div>
       )}
 

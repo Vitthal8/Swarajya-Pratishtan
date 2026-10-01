@@ -60,6 +60,7 @@ export const AuthModal: React.FC = () => {
         name: regName,
         phone: regPhone,
         pin: regPin,
+        confirmPin: regConfirmPin, // re-validated centrally in validateRegistration()
         role: regRole,
         photo: regPhoto ?? undefined,
       });

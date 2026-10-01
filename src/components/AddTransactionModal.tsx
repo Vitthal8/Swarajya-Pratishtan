@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { TransactionType, IncomeCategory, ExpenseCategory } from '../types';
 import { Plus, X, Upload, Image as ImageIcon } from 'lucide-react';
+import { compressImageToDataUrl } from '../utils/imageUtils';
 
 export const AddTransactionModal: React.FC = () => {
   const { 
@@ -24,6 +25,10 @@ export const AddTransactionModal: React.FC = () => {
   const [description, setDescription] = useState<string>('');
   const [referenceNo, setReferenceNo] = useState<string>('');
   const [receiptUrl, setReceiptUrl] = useState<string>('');
+  // Visible error states for image compression and cloud save failures.
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (editingTransaction) {
@@ -68,14 +73,18 @@ export const AddTransactionModal: React.FC = () => {
     'Miscellaneous Expense'
   ];
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setReceiptUrl(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+    e.target.value = ''; // allow re-selecting the same file after an error
+    if (!file) return;
+    // Compress before storing: raw screenshots can exceed Firestore's ~1 MiB
+    // document limit. Reuses the same helper as KYC docs; rejects non-images
+    // and oversized files with a visible Marathi error.
+    try {
+      setReceiptUrl(await compressImageToDataUrl(file, { maxSize: 1024 }));
+      setImageError(null);
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : 'प्रतिमा प्रक्रियेत त्रुटी.');
     }
   };
 
@@ -84,40 +93,47 @@ export const AddTransactionModal: React.FC = () => {
     setEditingTransaction(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!amount || Number(amount) <= 0) return;
+    if (!amount || Number(amount) <= 0 || saving) return;
 
     const selectedMember = members.find(m => m.id === memberId);
-
-    if (editingTransaction) {
-      updateTransaction(editingTransaction.id, {
-        type,
-        category,
-        amount: Number(amount),
-        paymentMode,
-        memberId: memberId || undefined,
-        memberName: selectedMember ? selectedMember.name : (editingTransaction.memberName || undefined),
-        description: description || category,
-        referenceNo: referenceNo || undefined,
-        receiptUrl: receiptUrl || undefined
-      });
-    } else {
-      addTransaction({
-        date: new Date().toISOString().split('T')[0],
-        type,
-        category,
-        amount: Number(amount),
-        paymentMode,
-        memberId: memberId || undefined,
-        memberName: selectedMember ? selectedMember.name : undefined,
-        description: description || category,
-        referenceNo: referenceNo || undefined,
-        receiptUrl: receiptUrl || undefined
-      });
+    setSaving(true);
+    setSaveError(null);
+    try {
+      if (editingTransaction) {
+        await updateTransaction(editingTransaction.id, {
+          type,
+          category,
+          amount: Number(amount),
+          paymentMode,
+          memberId: memberId || undefined,
+          memberName: selectedMember ? selectedMember.name : (editingTransaction.memberName || undefined),
+          description: description || category,
+          referenceNo: referenceNo || undefined,
+          receiptUrl: receiptUrl || undefined
+        });
+      } else {
+        await addTransaction({
+          date: new Date().toISOString().split('T')[0],
+          type,
+          category,
+          amount: Number(amount),
+          paymentMode,
+          memberId: memberId || undefined,
+          memberName: selectedMember ? selectedMember.name : undefined,
+          description: description || category,
+          referenceNo: referenceNo || undefined,
+          receiptUrl: receiptUrl || undefined
+        });
+      }
+      handleClose();
+    } catch (err) {
+      // Keep the modal open so the user's entered data is not lost.
+      setSaveError(err instanceof Error ? err.message : 'नोंद जतन करता आली नाही.');
+    } finally {
+      setSaving(false);
     }
-
-    handleClose();
   };
 
   return (
@@ -264,23 +280,32 @@ export const AddTransactionModal: React.FC = () => {
                 </div>
               )}
             </div>
+            {imageError && (
+              <p className="text-xs text-rose-600 font-semibold mt-1.5">{imageError}</p>
+            )}
           </div>
 
           {/* Submit Buttons */}
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition"
-            >
-              रद्द करा
-            </button>
-            <button
-              type="submit"
-              className="px-6 py-2.5 bg-[#FF6B00] hover:bg-[#e05e00] text-white font-bold text-xs rounded-xl shadow-md transition"
-            >
-              {editingTransaction ? 'बदल जतन करा (Update)' : 'नोंद जतन करा (Save)'}
-            </button>
+          <div className="space-y-3 pt-4 border-t border-slate-100">
+            {saveError && (
+              <p className="text-xs text-rose-600 font-semibold bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{saveError}</p>
+            )}
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={handleClose}
+                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition"
+              >
+                रद्द करा
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-6 py-2.5 bg-[#FF6B00] hover:bg-[#e05e00] text-white font-bold text-xs rounded-xl shadow-md transition disabled:opacity-60"
+              >
+                {saving ? 'जतन होत आहे…' : editingTransaction ? 'बदल जतन करा (Update)' : 'नोंद जतन करा (Save)'}
+              </button>
+            </div>
           </div>
 
         </form>

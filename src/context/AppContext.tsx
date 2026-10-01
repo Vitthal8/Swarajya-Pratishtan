@@ -65,13 +65,57 @@ export async function verifyPin(pin: string, stored: string): Promise<boolean> {
   return (await sha256Hex(pin + parts[1])) === parts[0];
 }
 
+/**
+ * Validate registration input BEFORE any Firestore write happens.
+ * Previously a duplicate-phone error was swallowed by the outer catch and
+ * treated as an offline fallback, silently creating a local-only account.
+ */
+export function validateRegistration(input: { name?: string; phone?: string; pin?: string; confirmPin?: string }): { ok: true } | { ok: false; error: string } {
+  const cleanPhone = (input.phone ?? '').trim().replace(/\D/g, '').slice(-10);
+  if (!input.name || input.name.trim().length < 2) {
+    return { ok: false, error: 'कृपया पूर्ण नाव प्रविष्ट करा.' };
+  }
+  if (cleanPhone.length !== 10) {
+    return { ok: false, error: 'कृपया १० अंकी वैध मोबाईल नंबर प्रविष्ट करा.' };
+  }
+  if (!input.pin || !/^\d{4,8}$/.test(input.pin.trim())) {
+    return { ok: false, error: 'सुरक्षा पिन किमान ४ अंकांचा असावा.' };
+  }
+  if (input.confirmPin !== undefined && input.pin !== input.confirmPin) {
+    return { ok: false, error: 'पासवर्ड / पिन जुळत नाही. कृपया तपासा.' };
+  }
+  return { ok: true };
+}
+
+/**
+ * Safe fallback settings. Previously the app initialized with `{} as MandalSettings`,
+ * which rendered "undefined" in the receipt PDF header and crashed any consumer
+ * that touched these fields. The real values come from Firestore/localStorage/seed.
+ */
+export const DEFAULT_SETTINGS: MandalSettings = {
+  mandalName: 'श्री स्वराज्य प्रतिष्ठान (रजि.)',
+  tagline: 'संस्कृती जतन आणि सामाजिक बांधिलकी',
+  address: 'पुणे',
+  presidentName: '',
+  treasurerName: '',
+  secretaryName: '',
+  financialYear: '',
+  upiId: '',
+  phone: '',
+};
+
+/** Merge stored/partial settings over defaults so no field is ever undefined. */
+export function normalizeSettings(raw: unknown): MandalSettings {
+  return { ...DEFAULT_SETTINGS, ...(typeof raw === 'object' && raw ? raw : {}) } as MandalSettings;
+}
+
 interface AppContextType {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   // Auth state & functions
   currentUser: AppUser | null;
   setCurrentUser: (user: AppUser | null) => void;
-  registerUser: (userData: { name: string; phone: string; pin: string; role: AppUserRole; photo?: string }) => Promise<{ success: boolean; error?: string }>;
+  registerUser: (userData: { name: string; phone: string; pin: string; confirmPin?: string; role: AppUserRole; photo?: string }) => Promise<{ success: boolean; error?: string }>;
   loginUser: (phone: string, pin: string) => Promise<{ success: boolean; error?: string }>;
   logoutUser: () => void;
   /** Upload/replace the signed-in user's profile photo / name (compressed data-URL). */
@@ -152,13 +196,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [settings, setSettings] = useState<MandalSettings>(() => {
     try {
       const saved = localStorage.getItem('hisabpro_settings');
-      if (saved) return JSON.parse(saved);
+      if (saved) return normalizeSettings(JSON.parse(saved));
     } catch (e) {
       console.error('Error loading settings cache:', e);
     }
-    // Minimal safe defaults; full seed defaults are dev-only and loaded
-    // lazily via loadSeedData(). Cloud sync overwrites these once data arrives.
-    return {} as MandalSettings;
+    // Safe defaults; full seed defaults are dev-only and loaded lazily via
+    // loadSeedData(). Cloud sync overwrites these once data arrives.
+    return DEFAULT_SETTINGS;
   });
 
   // Save to local storage whenever state changes to prevent losing changes
@@ -181,14 +225,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [settings]);
 
   // Auth Functions
-  const registerUser = async (userData: { name: string; phone: string; pin: string; role: AppUserRole; photo?: string }): Promise<{ success: boolean; error?: string }> => {
+  const registerUser = async (userData: { name: string; phone: string; pin: string; confirmPin?: string; role: AppUserRole; photo?: string }): Promise<{ success: boolean; error?: string }> => {
+    // Validate everything BEFORE touching Firestore, so a plain validation
+    // failure can never be misreported as an "offline" account creation.
+    const invalid = validateRegistration(userData);
+    if (!invalid.ok) {
+      return { success: false, error: invalid.error };
+    }
     const cleanPhone = userData.phone.trim().replace(/\D/g, '').slice(-10);
-    if (cleanPhone.length !== 10) {
-      return { success: false, error: 'कृपया १० अंकी वैध मोबाईल नंबर प्रविष्ट करा.' };
-    }
-    if (!userData.pin || userData.pin.length < 4) {
-      return { success: false, error: 'सुरक्षा पिन किमान ४ किंवा ६ अंकांचा असावा.' };
-    }
 
     try {
       // Check if user already exists
@@ -334,7 +378,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const settingsRef = doc(db, 'settings', 'mandal_settings');
       const settingsSnap = await getDoc(settingsRef);
       if (settingsSnap.exists()) {
-        setSettings(settingsSnap.data() as MandalSettings);
+        setSettings(normalizeSettings(settingsSnap.data()));
       }
 
       // 2. Sync Members
@@ -379,7 +423,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const settingsRef = doc(db, 'settings', 'mandal_settings');
         const settingsSnap = await getDoc(settingsRef);
         if (settingsSnap.exists()) {
-          setSettings(settingsSnap.data() as MandalSettings);
+          setSettings(normalizeSettings(settingsSnap.data()));
         } else {
           // Check local settings first before overwriting with initialSettings
           const currentLocalSettings = localStorage.getItem('hisabpro_settings');
@@ -485,13 +529,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addMember = async (memberData: Omit<Member, 'id' | 'totalContribution'>) => {
     // Firestore-generated IDs are collision-free (unlike Math.random()).
-    const memberRef = await addDoc(collection(db, 'members'), {
-      ...memberData,
-      totalContribution: 0,
-      createdAt: serverTimestamp(),
-    });
-    const newMember: Member = { ...memberData, id: memberRef.id, totalContribution: 0 };
-    setMembers(prev => [newMember, ...prev]);
+    try {
+      const memberRef = await addDoc(collection(db, 'members'), {
+        ...memberData,
+        totalContribution: 0,
+        createdAt: serverTimestamp(),
+      });
+      const newMember: Member = { ...memberData, id: memberRef.id, totalContribution: 0 };
+      setMembers(prev => [newMember, ...prev]);
+    } catch (e) {
+      console.error('Error adding member to cloud:', e);
+      throw new Error('सदस्य जतन करता आला नाही. इंटरनेट कनेक्शन तपासून पुन्हा प्रयत्न करा.');
+    }
   };
 
   const updateMember = async (id: string, updatedFields: Partial<Member>) => {
@@ -504,27 +553,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch (e) {
       console.error('Error updating member in cloud:', e);
+      throw new Error('सदस्य अद्यतन क्लाउडवर जतन झाला नाही. इंटरनेट कनेक्शन तपासा.');
     }
   };
 
   const deleteMember = async (id: string) => {
-    setMembers(prev => prev.filter(m => m.id !== id));
     try {
       await deleteDoc(doc(db, 'members', id));
+      setMembers(prev => prev.filter(m => m.id !== id));
     } catch (e) {
       console.error('Error deleting member from cloud:', e);
+      throw new Error('सदस्य हटवता आला नाही. इंटरनेट कनेक्शन तपासून पुन्हा प्रयत्न करा.');
     }
   };
 
   const addTransaction = async (txData: Omit<Transaction, 'id'>) => {
     // Firestore-generated IDs are collision-free (unlike Math.random()).
-    const txRef = await addDoc(collection(db, 'transactions'), {
-      ...txData,
-      createdBy: currentUser?.id ?? null,
-      createdAt: serverTimestamp(),
-    });
-    const newTx: Transaction = { ...txData, id: txRef.id };
-    setTransactions(prev => [newTx, ...prev]);
+    try {
+      const txRef = await addDoc(collection(db, 'transactions'), {
+        ...txData,
+        createdBy: currentUser?.id ?? null,
+        createdAt: serverTimestamp(),
+      });
+      const newTx: Transaction = { ...txData, id: txRef.id };
+      setTransactions(prev => [newTx, ...prev]);
+    } catch (e) {
+      console.error('Error adding transaction to cloud:', e);
+      throw new Error('नोंद जतन करता आली नाही. इंटरनेट कनेक्शन तपासून पुन्हा प्रयत्न करा.');
+    }
   };
 
   const updateTransaction = async (id: string, updatedFields: Partial<Transaction>) => {
@@ -537,15 +593,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch (e) {
       console.error('Error updating transaction in cloud:', e);
+      throw new Error('नोंद अद्यतन जतन झाली नाही. इंटरनेट कनेक्शन तपासा.');
     }
   };
 
   const deleteTransaction = async (id: string) => {
-    setTransactions(prev => prev.filter(t => t.id !== id));
     try {
       await deleteDoc(doc(db, 'transactions', id));
+      setTransactions(prev => prev.filter(t => t.id !== id));
     } catch (e) {
       console.error('Error deleting transaction from cloud:', e);
+      throw new Error('नोंद हटवता आली नाही. इंटरनेट कनेक्शन तपासून पुन्हा प्रयत्न करा.');
     }
   };
 
