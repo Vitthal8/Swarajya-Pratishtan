@@ -1,4 +1,3 @@
-import { getAuth as getClientAuth } from 'firebase-admin/auth';
 import { adminAuth, adminDb, getOrCreateAuthUser, hashPin, issueToken, normalizePhone, publicProfile, validateInput, Role } from '../_lib/auth';
 
 export default async function handler(req: any, res: any) {
