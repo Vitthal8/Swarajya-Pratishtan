@@ -74,7 +74,7 @@ export interface AppUser {
   id: string; // usually phone number or generated ID
   name: string;
   phone: string;
-  pin: string; // salted SHA-256 hash ("<hash>:<salt>"), never plaintext
+  pin: string; // kept empty on the client; PIN hashes are server-only
   role: AppUserRole;
   createdAt: string;
   /** Compressed JPEG data-URL of the user's profile photo (optional). */
