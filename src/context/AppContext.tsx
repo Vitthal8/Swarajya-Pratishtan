@@ -154,7 +154,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {
       console.error('Error loading settings cache:', e);
     }
-    return initialSettings;
+    // Minimal safe defaults; full seed defaults are dev-only and loaded
+    // lazily via loadSeedData(). Cloud sync overwrites these once data arrives.
+    return {} as MandalSettings;
   });
 
   // Save to local storage whenever state changes to prevent losing changes
