@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { AppUserRole } from '../types';
 import { Phone, Lock, User, ShieldCheck, KeyRound, ArrowRight, UserPlus, LogIn, Landmark, Camera } from 'lucide-react';
 import { compressImageToDataUrl } from '../utils/imageUtils';
 
@@ -18,7 +17,6 @@ export const AuthModal: React.FC = () => {
   const [regPhone, setRegPhone] = useState('');
   const [regPin, setRegPin] = useState('');
   const [regConfirmPin, setRegConfirmPin] = useState('');
-  const [regRole, setRegRole] = useState<AppUserRole>('member');
   const [regPhoto, setRegPhoto] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
 
@@ -61,13 +59,11 @@ export const AuthModal: React.FC = () => {
         phone: regPhone,
         pin: regPin,
         confirmPin: regConfirmPin, // re-validated centrally in validateRegistration()
-        role: regRole,
         photo: regPhoto ?? undefined,
       });
       if (!res.success) {
         setError(res.error || 'नोंदणी अयशस्वी झाली.');
       } else if (res.error) {
-        // success:true with an error message = offline fallback; surface the warning.
         setError(res.error);
       }
     } catch (err: any) {
@@ -270,23 +266,6 @@ export const AuthModal: React.FC = () => {
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
                 />
               </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                मंडळात भूमिका / पद (Role)
-              </label>
-              <select
-                value={regRole}
-                onChange={(e) => setRegRole(e.target.value as AppUserRole)}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none"
-              >
-                <option value="president">अध्यक्ष (President)</option>
-                <option value="treasurer">खजिनदार (Treasurer)</option>
-                <option value="secretary">सचिव (Secretary)</option>
-                <option value="admin">व्यवस्थापक / ॲडमिन (Admin)</option>
-                <option value="member">कार्यकारी सदस्य (Member)</option>
-              </select>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
