@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useApp } from '../context/AppContext';
+import { useApp, verifyPin } from '../context/AppContext';
 import { X, Settings as SettingsIcon, Lock, KeyRound } from 'lucide-react';
 
 export const SettingsModal: React.FC = () => {
@@ -8,6 +8,7 @@ export const SettingsModal: React.FC = () => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [passwordError, setPasswordError] = useState(false);
+  const [verifying, setVerifying] = useState(false);
 
   const [mandalName, setMandalName] = useState(settings.mandalName);
   const [tagline, setTagline] = useState(settings.tagline);
@@ -38,14 +39,20 @@ export const SettingsModal: React.FC = () => {
 
   if (!isSettingsModalOpen) return null;
 
-  const handlePasswordSubmit = (e: React.FormEvent) => {
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Gate against the logged-in user's own PIN (kept out of source code).
-    if (currentUser?.pin && passwordInput === currentUser.pin) {
-      setIsAuthenticated(true);
-      setPasswordError(false);
-    } else {
-      setPasswordError(true);
+    if (verifying) return; // prevent duplicate submissions while hashing
+    setVerifying(true);
+    try {
+      // Gate against the logged-in user's own PIN by re-hashing the entered
+      // PIN and comparing with the stored salted hash ("hash:salt").
+      // The previous code compared the raw PIN with the stored hash, which
+      // could never succeed for real PINs. Never log/display the PIN or hash.
+      const ok = !!(currentUser?.pin) && (await verifyPin(passwordInput, currentUser.pin));
+      setIsAuthenticated(ok);
+      setPasswordError(!ok);
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -129,9 +136,10 @@ export const SettingsModal: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="px-6 py-2.5 bg-[#FF6B00] hover:bg-[#e05e00] text-white font-bold text-xs rounded-xl shadow-md transition"
+                disabled={verifying}
+                className="px-6 py-2.5 bg-[#FF6B00] hover:bg-[#e05e00] text-white font-bold text-xs rounded-xl shadow-md transition disabled:opacity-60"
               >
-                पडताळणी करा (Verify)
+                {verifying ? 'तपासणी सुरू...' : 'पडताळणी करा (Verify)'}
               </button>
             </div>
           </form>

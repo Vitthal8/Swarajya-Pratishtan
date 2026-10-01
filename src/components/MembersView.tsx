@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Users, Search, Plus, Phone, MapPin, Award, Trash2, Pencil, FileSpreadsheet, CheckCircle, IdCard, Camera, CreditCard } from 'lucide-react';
 import { exportMembersToExcel } from '../utils/exportUtils';
 import { DocumentUploadSection } from './DocumentUploadSection';
+import { ConfirmDialog } from './ConfirmDialog';
 import { MemberDocuments } from '../types';
 
 /** Small KYC completeness badge shown on member cards. */
@@ -34,6 +35,24 @@ export const MembersView: React.FC = () => {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   // Local draft of the selected member's KYC docs; saved via updateMember.
   const [docsDraft, setDocsDraft] = useState<MemberDocuments | null>(null);
+  // Confirmation before permanently deleting a member (was instant).
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleteBusy(true);
+    try {
+      await deleteMember(pendingDelete.id);
+      setPendingDelete(null);
+      setDeleteError(null);
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : 'डिलीट अयशस्वी झाले.');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   const roles = ['All', 'President', 'Treasurer', 'Secretary', 'Core Member', 'General Member', 'Patron'];
 
@@ -129,7 +148,7 @@ export const MembersView: React.FC = () => {
                     <Pencil className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => deleteMember(member.id)}
+                    onClick={() => { setDeleteError(null); setPendingDelete({ id: member.id, name: member.name }); }}
                     className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
                     title="सदस्य डिलीट करा"
                   >
@@ -278,6 +297,20 @@ export const MembersView: React.FC = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="सदस्य डिलीट करायचा?"
+        message={pendingDelete ? `"${pendingDelete.name}" या सदस्याची नोंद कायमची हटवली जाईल. हे पूर्ववत करता येणार नाही.` : ''}
+        busy={deleteBusy}
+        onConfirm={confirmDelete}
+        onCancel={() => { setPendingDelete(null); setDeleteError(null); }}
+      />
+      {deleteError && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] bg-rose-600 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-lg">
+          {deleteError}
         </div>
       )}
 
