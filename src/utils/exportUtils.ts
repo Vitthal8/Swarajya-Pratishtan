@@ -1,8 +1,11 @@
-import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
 import { Transaction, Member, MandalSettings } from '../types';
 
-export const exportTransactionsToExcel = (transactions: Transaction[], filename: string = 'Swarajya_Pratishtan_Ledger.xlsx') => {
+// Heavy export libraries (xlsx ~400KB, jspdf ~350KB) are loaded on demand via
+// dynamic import() so they stay out of the initial bundle. Each function is
+// only invoked from user-clicked "Export" / "Download PDF" buttons.
+
+export const exportTransactionsToExcel = async (transactions: Transaction[], filename: string = 'Swarajya_Pratishtan_Ledger.xlsx') => {
+  const XLSX = await import('xlsx');
   const dataToExport = transactions.map((t, index) => ({
     'Sr No': index + 1,
     'Date': t.date,
@@ -29,7 +32,8 @@ export const exportTransactionsToExcel = (transactions: Transaction[], filename:
   XLSX.writeFile(workbook, filename);
 };
 
-export const exportMembersToExcel = (members: Member[], filename: string = 'Swarajya_Pratishtan_Members.xlsx') => {
+export const exportMembersToExcel = async (members: Member[], filename: string = 'Swarajya_Pratishtan_Members.xlsx') => {
+  const XLSX = await import('xlsx');
   const dataToExport = members.map((m, index) => ({
     'Sr No': index + 1,
     'Member ID': m.id,
@@ -48,7 +52,8 @@ export const exportMembersToExcel = (members: Member[], filename: string = 'Swar
   XLSX.writeFile(workbook, filename);
 };
 
-export const generateReceiptPDF = (transaction: Transaction, settings: MandalSettings) => {
+export const generateReceiptPDF = async (transaction: Transaction, settings: MandalSettings) => {
+  const { default: jsPDF } = await import('jspdf');
   const doc = new jsPDF();
 
   // Header Box
