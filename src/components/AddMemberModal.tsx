@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { X, UserPlus } from 'lucide-react';
+import { DocumentUploadSection } from './DocumentUploadSection';
+import { MemberDocuments } from '../types';
 
 export const AddMemberModal: React.FC = () => {
   const { 
@@ -18,6 +20,7 @@ export const AddMemberModal: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<'President' | 'Treasurer' | 'Secretary' | 'Core Member' | 'General Member' | 'Patron'>('General Member');
   const [address, setAddress] = useState('');
+  const [documents, setDocuments] = useState<MemberDocuments>({});
 
   useEffect(() => {
     if (editingMember) {
@@ -25,11 +28,13 @@ export const AddMemberModal: React.FC = () => {
       setPhone(editingMember.phone);
       setRole(editingMember.role);
       setAddress(editingMember.address);
+      setDocuments(editingMember.documents ?? {});
     } else {
       setName('');
       setPhone('');
       setRole('General Member');
       setAddress('');
+      setDocuments({});
     }
   }, [editingMember, isAddMemberModalOpen]);
 
@@ -49,7 +54,8 @@ export const AddMemberModal: React.FC = () => {
         name,
         phone,
         role,
-        address: address || 'पुणे'
+        address: address || 'पुणे',
+        documents,
       });
     } else {
       addMember({
@@ -58,7 +64,8 @@ export const AddMemberModal: React.FC = () => {
         role,
         address: address || 'पुणे',
         joinDate: new Date().toISOString().split('T')[0],
-        status: 'Active'
+        status: 'Active',
+        documents,
       });
     }
 
@@ -135,6 +142,9 @@ export const AddMemberModal: React.FC = () => {
               className="w-full bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-xl text-xs font-medium text-slate-800"
             />
           </div>
+
+          {/* Profile photo + Aadhaar + PAN card uploads */}
+          <DocumentUploadSection value={documents} onChange={setDocuments} />
 
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
             <button

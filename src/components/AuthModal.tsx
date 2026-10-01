@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { AppUserRole } from '../types';
-import { Phone, Lock, User, ShieldCheck, KeyRound, ArrowRight, UserPlus, LogIn, Landmark } from 'lucide-react';
+import { Phone, Lock, User, ShieldCheck, KeyRound, ArrowRight, UserPlus, LogIn, Landmark, Camera } from 'lucide-react';
+import { compressImageToDataUrl } from '../utils/imageUtils';
 
 export const AuthModal: React.FC = () => {
   const { currentUser, loginUser, registerUser, settings } = useApp();
@@ -18,6 +19,8 @@ export const AuthModal: React.FC = () => {
   const [regPin, setRegPin] = useState('');
   const [regConfirmPin, setRegConfirmPin] = useState('');
   const [regRole, setRegRole] = useState<AppUserRole>('member');
+  const [regPhoto, setRegPhoto] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   // Status & Error
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +60,8 @@ export const AuthModal: React.FC = () => {
         name: regName,
         phone: regPhone,
         pin: regPin,
-        role: regRole
+        role: regRole,
+        photo: regPhoto ?? undefined,
       });
       if (!res.success) {
         setError(res.error || 'नोंदणी अयशस्वी झाली.');
@@ -191,6 +195,43 @@ export const AuthModal: React.FC = () => {
         ) : (
           /* REGISTER FORM */
           <form onSubmit={handleRegister} className="space-y-3.5">
+            {/* Profile photo picker (compressed client-side) */}
+            <div className="flex items-center gap-3">
+              <input
+                id="reg-photo-input"
+                type="file"
+                accept="image/*"
+                capture="user"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  setPhotoBusy(true);
+                  try {
+                    setRegPhoto(await compressImageToDataUrl(f, { maxSize: 512 }));
+                  } catch { /* ignore bad image, user can retry */ }
+                  finally { setPhotoBusy(false); }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => document.getElementById('reg-photo-input')?.click()}
+                className="relative w-14 h-14 rounded-full overflow-hidden border-2 border-dashed border-slate-300 hover:border-orange-400 bg-slate-50 flex items-center justify-center text-slate-400 shrink-0"
+                title="प्रोफाइल फोटो निवडा"
+              >
+                {regPhoto ? (
+                  <img src={regPhoto} alt="प्रोफाइल" className="w-full h-full object-cover" />
+                ) : (
+                  <Camera className={`w-6 h-6 ${photoBusy ? 'animate-pulse' : ''}`} />
+                )}
+              </button>
+              <div className="text-[11px] text-slate-500">
+                <p className="font-bold text-slate-700">प्रोफाइल फोटो (ऐच्छिक)</p>
+                <p>{photoBusy ? 'फोटो लहान करत आहे…' : 'क्लिक करून फोटो निवडा — आपोआप compress होतो.'}</p>
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 पूर्ण नाव (Full Name) *

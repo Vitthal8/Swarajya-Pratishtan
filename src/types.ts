@@ -1,3 +1,13 @@
+/** KYC document kinds collected for each member. */
+export type KycDocType = 'profile' | 'aadhaar' | 'pan';
+
+export interface MemberDocuments {
+  /** Compressed JPEG data-URL (kept small client-side before upload). */
+  profile?: string;
+  aadhaar?: string;
+  pan?: string;
+}
+
 export interface Member {
   id: string;
   name: string;
@@ -7,6 +17,8 @@ export interface Member {
   joinDate: string;
   totalContribution: number;
   status: 'Active' | 'Inactive';
+  /** Optional KYC documents (photo, Aadhaar, PAN card images). */
+  documents?: MemberDocuments;
 }
 
 export type TransactionType = 'Income' | 'Expense';
@@ -62,7 +74,9 @@ export interface AppUser {
   id: string; // usually phone number or generated ID
   name: string;
   phone: string;
-  pin: string; // 4 or 6-digit secure PIN
+  pin: string; // salted SHA-256 hash ("<hash>:<salt>"), never plaintext
   role: AppUserRole;
   createdAt: string;
+  /** Compressed JPEG data-URL of the user's profile photo (optional). */
+  photo?: string;
 }

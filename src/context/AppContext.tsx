@@ -71,9 +71,11 @@ interface AppContextType {
   // Auth state & functions
   currentUser: AppUser | null;
   setCurrentUser: (user: AppUser | null) => void;
-  registerUser: (userData: { name: string; phone: string; pin: string; role: AppUserRole }) => Promise<{ success: boolean; error?: string }>;
+  registerUser: (userData: { name: string; phone: string; pin: string; role: AppUserRole; photo?: string }) => Promise<{ success: boolean; error?: string }>;
   loginUser: (phone: string, pin: string) => Promise<{ success: boolean; error?: string }>;
   logoutUser: () => void;
+  /** Upload/replace the signed-in user's profile photo / name (compressed data-URL). */
+  updateCurrentUserProfile: (patch: { name?: string; photo?: string }) => Promise<void>;
   // Data
   members: Member[];
   transactions: Transaction[];
@@ -154,7 +156,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {
       console.error('Error loading settings cache:', e);
     }
-    return initialSettings;
+    // Minimal safe defaults; full seed defaults are dev-only and loaded
+    // lazily via loadSeedData(). Cloud sync overwrites these once data arrives.
+    return {} as MandalSettings;
   });
 
   // Save to local storage whenever state changes to prevent losing changes
@@ -177,7 +181,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [settings]);
 
   // Auth Functions
-  const registerUser = async (userData: { name: string; phone: string; pin: string; role: AppUserRole }): Promise<{ success: boolean; error?: string }> => {
+  const registerUser = async (userData: { name: string; phone: string; pin: string; role: AppUserRole; photo?: string }): Promise<{ success: boolean; error?: string }> => {
     const cleanPhone = userData.phone.trim().replace(/\D/g, '').slice(-10);
     if (cleanPhone.length !== 10) {
       return { success: false, error: 'कृपया १० अंकी वैध मोबाईल नंबर प्रविष्ट करा.' };
@@ -200,12 +204,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         phone: cleanPhone,
         pin: await hashPin(userData.pin.trim()), // stored as salted SHA-256, never plaintext
         role: userData.role,
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        ...(userData.photo ? { photo: userData.photo } : {}),
       };
 
       await setDoc(userRef, newUser);
       setCurrentUser(newUser);
       localStorage.setItem('hisabpro_current_user', JSON.stringify(newUser));
+      // Auto-link the account to a member directory entry (by phone) so KYC
+      // docs and contribution history stay in sync. Best-effort only.
+      try {
+        const membersSnap = await getDocs(query(collection(db, 'members'), where('phone', '==', cleanPhone)));
+        if (membersSnap.empty) {
+          await addDoc(collection(db, 'members'), {
+            name: newUser.name,
+            phone: cleanPhone,
+            role: newUser.role === 'admin' ? 'Core Member' : (newUser.role === 'member' ? 'General Member' : newUser.role),
+            address: '',
+            joinDate: new Date().toISOString().split('T')[0],
+            status: 'Active',
+            linkedUserId: newUser.id,
+            totalContribution: 0,
+            createdAt: serverTimestamp(),
+          });
+        } else {
+          const existing = membersSnap.docs[0];
+          await updateDoc(existing.ref, { linkedUserId: newUser.id });
+        }
+      } catch (e) {
+        console.warn('Member auto-link skipped:', e);
+      }
       return { success: true };
     } catch (err: any) {
       console.error('Registration error:', err);
@@ -273,6 +301,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logoutUser = () => {
     setCurrentUser(null);
     localStorage.removeItem('hisabpro_current_user');
+  };
+
+  const updateCurrentUserProfile = async (patch: { name?: string; photo?: string }) => {
+    if (!currentUser) return;
+    const updated: AppUser = { ...currentUser, ...patch };
+    setCurrentUser(updated);
+    try {
+      localStorage.setItem('hisabpro_current_user', JSON.stringify(updated));
+    } catch (e) {}
+    try {
+      // Merge so we never rewrite the stored PIN hash from a stale client copy.
+      await setDoc(doc(db, 'users', currentUser.id), { ...(patch.name ? { name: patch.name } : {}), ...(patch.photo !== undefined ? { photo: patch.photo } : {}) }, { merge: true });
+    } catch (e) {
+      console.error('Profile update not synced to cloud:', e);
+    }
   };
 
   // Modal states
@@ -550,6 +593,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         registerUser,
         loginUser,
         logoutUser,
+        updateCurrentUserProfile,
         totalIncome,
         totalExpense,
         currentBalance,
