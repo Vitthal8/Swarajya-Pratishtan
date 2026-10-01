@@ -1,13 +1,39 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Users, Search, Plus, Phone, MapPin, Award, Trash2, Pencil, FileSpreadsheet, CheckCircle } from 'lucide-react';
+import { Users, Search, Plus, Phone, MapPin, Award, Trash2, Pencil, FileSpreadsheet, CheckCircle, IdCard, Camera, CreditCard } from 'lucide-react';
 import { exportMembersToExcel } from '../utils/exportUtils';
+import { DocumentUploadSection } from './DocumentUploadSection';
+import { MemberDocuments } from '../types';
+
+/** Small KYC completeness badge shown on member cards. */
+const KycBadge: React.FC<{ docs?: MemberDocuments }> = ({ docs }) => {
+  const items = [
+    { ok: !!docs?.profile, icon: <Camera className="w-3 h-3" />, title: 'प्रोफाइल फोटो' },
+    { ok: !!docs?.aadhaar, icon: <IdCard className="w-3 h-3" />, title: 'आधार कार्ड' },
+    { ok: !!docs?.pan, icon: <CreditCard className="w-3 h-3" />, title: 'पॅन कार्ड' },
+  ];
+  return (
+    <div className="flex items-center gap-1" title="कागदपत्र स्थिती">
+      {items.map((it, i) => (
+        <span
+          key={i}
+          title={`${it.title}: ${it.ok ? 'अपलोड केले ✓' : 'बाकी ✗'}`}
+          className={`p-1 rounded-lg ${it.ok ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-300'}`}
+        >
+          {it.icon}
+        </span>
+      ))}
+    </div>
+  );
+};
 
 export const MembersView: React.FC = () => {
-  const { members, deleteMember, setIsAddMemberModalOpen, setEditingMember, transactions } = useApp();
+  const { members, deleteMember, updateMember, setIsAddMemberModalOpen, setEditingMember, transactions } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRole, setSelectedRole] = useState('All');
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  // Local draft of the selected member's KYC docs; saved via updateMember.
+  const [docsDraft, setDocsDraft] = useState<MemberDocuments | null>(null);
 
   const roles = ['All', 'President', 'Treasurer', 'Secretary', 'Core Member', 'General Member', 'Patron'];
 
@@ -113,11 +139,18 @@ export const MembersView: React.FC = () => {
               </div>
 
               <div className="space-y-1.5 text-xs text-slate-600 mb-4">
-                <div className="flex items-center gap-2">
-                  <Phone className="w-3.5 h-3.5 text-slate-400" />
-                  <a href={`tel:${member.phone}`} className="hover:text-orange-600 font-medium">{member.phone}</a>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    {member.documents?.profile ? (
+                      <img src={member.documents.profile} alt="" className="w-8 h-8 rounded-full object-cover border border-orange-200" />
+                    ) : (
+                      <span className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-300"><Camera className="w-4 h-4" /></span>
+                    )}
+                    <a href={`tel:${member.phone}`} className="hover:text-orange-600 font-medium">{member.phone}</a>
+                  </div>
+                  <KycBadge docs={member.documents} />
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 pl-10">
                   <MapPin className="w-3.5 h-3.5 text-slate-400" />
                   <span className="truncate">{member.address}</span>
                 </div>
@@ -130,7 +163,7 @@ export const MembersView: React.FC = () => {
                 <span className="text-sm font-bold text-emerald-600">₹ {member.totalContribution.toLocaleString('en-IN')}</span>
               </div>
               <button
-                onClick={() => setSelectedMemberId(member.id)}
+                onClick={() => { setSelectedMemberId(member.id); setDocsDraft(member.documents ?? {}); }}
                 className="px-3 py-1.5 bg-slate-100 hover:bg-orange-50 hover:text-orange-600 text-slate-700 font-semibold text-xs rounded-xl transition"
               >
                 इतिहास (History)
@@ -150,15 +183,22 @@ export const MembersView: React.FC = () => {
 
       {/* Member History Modal */}
       {selectedMember && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 my-8 max-h-[92vh] overflow-y-auto">
             <div className="flex justify-between items-start border-b border-slate-100 pb-4">
-              <div>
-                <span className="text-xs font-bold bg-orange-50 text-orange-700 px-2.5 py-1 rounded-full border border-orange-100">
-                  {selectedMember.id} • {selectedMember.role}
-                </span>
-                <h3 className="text-xl font-extrabold text-slate-900 mt-1">{selectedMember.name}</h3>
-                <p className="text-xs text-slate-500 mt-0.5">{selectedMember.phone} | {selectedMember.address}</p>
+              <div className="flex items-center gap-3">
+                {selectedMember.documents?.profile ? (
+                  <img src={selectedMember.documents.profile} alt="" className="w-12 h-12 rounded-full object-cover border-2 border-orange-200" />
+                ) : (
+                  <span className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-300"><Camera className="w-6 h-6" /></span>
+                )}
+                <div>
+                  <span className="text-xs font-bold bg-orange-50 text-orange-700 px-2.5 py-1 rounded-full border border-orange-100">
+                    {selectedMember.id} • {selectedMember.role}
+                  </span>
+                  <h3 className="text-xl font-extrabold text-slate-900 mt-1">{selectedMember.name}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{selectedMember.phone} | {selectedMember.address}</p>
+                </div>
               </div>
               <button
                 onClick={() => setSelectedMemberId(null)}
@@ -198,7 +238,38 @@ export const MembersView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-slate-100">
+            {/* KYC documents: view existing + upload/update Aadhaar & PAN */}
+            <div className="space-y-3 border-t border-slate-100 pt-4">
+              <DocumentUploadSection value={docsDraft ?? {}} onChange={setDocsDraft} />
+              {docsDraft && (docsDraft.aadhaar || docsDraft.pan) && (
+                <div className="grid grid-cols-2 gap-2">
+                  {docsDraft.aadhaar && (
+                    <figure className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+                      <img src={docsDraft.aadhaar} alt="आधार कार्ड" className="w-full h-36 object-contain bg-white" />
+                      <figcaption className="text-[10px] font-bold text-center py-1 text-slate-600">आधार कार्ड (Aadhaar)</figcaption>
+                    </figure>
+                  )}
+                  {docsDraft.pan && (
+                    <figure className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+                      <img src={docsDraft.pan} alt="पॅन कार्ड" className="w-full h-36 object-contain bg-white" />
+                      <figcaption className="text-[10px] font-bold text-center py-1 text-slate-600">पॅन कार्ड (PAN)</figcaption>
+                    </figure>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-between items-center pt-2 border-t border-slate-100">
+              <button
+                onClick={() => {
+                  if (!selectedMemberId) return;
+                  updateMember(selectedMemberId, { documents: docsDraft ?? {} });
+                  setSelectedMemberId(null);
+                }}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-md transition"
+              >
+                कागदपत्रे जतन करा (Save Docs)
+              </button>
               <button
                 onClick={() => setSelectedMemberId(null)}
                 className="bg-[#1A237E] text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-md"
