@@ -4,8 +4,11 @@ import { Member, Transaction, MandalSettings, AppUser, AppUserRole } from '../ty
 // never enters the production critical path or the main bundle.
 type SeedData = typeof import('../data/initialData');
 const loadSeedData = (): Promise<SeedData> => import('../data/initialData');
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import {
+  onAuthStateChanged,
+  signInWithCustomToken,
+  signOut,
   collection,
   doc,
   getDoc,
@@ -21,48 +24,24 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 
-// ---- Security helpers -------------------------------------------------------
-// PINs are never stored or compared in plaintext. We store a salted SHA-256
-// hash per user and compare hashes at login. The admin bootstrap secret is
-// read from the environment (set in Vercel project settings as
-// VITE_ADMIN_PIN_HASH) — it must NOT be hardcoded in source. Generate the
-// value once locally with:
-//   node -e "const{createHash,randomBytes}=require('crypto');const s=randomBytes(16).toString('hex');console.log(createHash('sha256').update(process.argv[1]+s).digest('hex')+':'+s)" <pin>
-const ADMIN_PIN_HASH: string | undefined = (import.meta as any).env?.VITE_ADMIN_PIN_HASH;
-
-/** Salted SHA-256 of a PIN using the Web Crypto API (available in all modern browsers over HTTPS). */
-async function sha256Hex(text: string): Promise<string> {
-  const data = new TextEncoder().encode(text);
-  if (globalThis.crypto?.subtle) {
-    const buf = await crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(buf))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-  }
-  // Fallback for non-secure contexts (plain-http localhost dev). Deterministic
-  // so login still works; production deployments are always HTTPS.
-  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-  for (let i = 0; i < data.length; i++) {
-    const ch = data[i];
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+// Authentication is performed by the Vercel server endpoint. The browser never
+// stores or verifies a PIN hash; Firebase Auth is the trusted session source.
+export function validateRegistration(input: { name?: string; phone?: string; pin?: string; confirmPin?: string }): { ok: true } | { ok: false; error: string } {
+  const cleanPhone = (input.phone ?? '').trim().replace(/\D/g, '').slice(-10);
+  if (!input.name || input.name.trim().length < 2) return { ok: false, error: 'कृपया पूर्ण नाव प्रविष्ट करा.' };
+  if (cleanPhone.length !== 10) return { ok: false, error: 'कृपया १० अंकी वैध मोबाईल नंबर प्रविष्ट करा.' };
+  if (!input.pin || !/^\d{4,8}$/.test(input.pin.trim())) return { ok: false, error: 'सुरक्षा पिन किमान ४ अंकांचा असावा.' };
+  if (input.confirmPin !== undefined && input.pin !== input.confirmPin) return { ok: false, error: 'पासवर्ड / पिन जुळत नाही. कृपया तपासा.' };
+  return { ok: true };
 }
 
-/** Returns "<hash>:<salt>" — safe to persist; reveals nothing about the PIN. */
-export async function hashPin(pin: string): Promise<string> {
-  const salt = Array.from(crypto.getRandomValues?.(new Uint8Array(16)) ?? new Uint8Array(16))
-    .map((b) => b.toString(16).padStart(2, '0')).join('') || String(Date.now());
-  return `${await sha256Hex(pin + salt)}:${salt}`;
-}
+export const DEFAULT_SETTINGS: MandalSettings = {
+  mandalName: 'श्री स्वराज्य प्रतिष्ठान (रजि.)', tagline: 'संस्कृती जतन आणि सामाजिक बांधिलकी', address: 'पुणे',
+  presidentName: '', treasurerName: '', secretaryName: '', financialYear: '', upiId: '', phone: '',
+};
 
-export async function verifyPin(pin: string, stored: string): Promise<boolean> {
-  const parts = stored.split(':');
-  if (parts.length !== 2) return false; // legacy plaintext record — reject until re-registered
-  return (await sha256Hex(pin + parts[1])) === parts[0];
+export function normalizeSettings(raw: unknown): MandalSettings {
+  return { ...DEFAULT_SETTINGS, ...(typeof raw === 'object' && raw ? raw : {}) } as MandalSettings;
 }
 
 /**
@@ -224,117 +203,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {}
   }, [settings]);
 
-  // Auth Functions
-  const registerUser = async (userData: { name: string; phone: string; pin: string; confirmPin?: string; role: AppUserRole; photo?: string }): Promise<{ success: boolean; error?: string }> => {
-    // Validate everything BEFORE touching Firestore, so a plain validation
-    // failure can never be misreported as an "offline" account creation.
-    const invalid = validateRegistration(userData);
-    if (!invalid.ok) {
-      return { success: false, error: invalid.error };
-    }
-    const cleanPhone = userData.phone.trim().replace(/\D/g, '').slice(-10);
+  // Firebase Auth is the source of truth. localStorage is cache only.
+  const [authReady, setAuthReady] = useState(false);
 
-    try {
-      // Check if user already exists
-      const userRef = doc(db, 'users', cleanPhone);
-      const userSnap = await getDoc(userRef);
-      if (userSnap.exists()) {
-        return { success: false, error: 'हा मोबाईल नंबर आधीच नोंदणीकृत आहे! कृपया थेट लॉगिन करा.' };
-      }
+  const loadProfileForAuthUser = async (uid: string) => {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) throw new Error('USER_PROFILE_MISSING');
+    const data = snap.data() as any;
+    const profile: AppUser = {
+      id: uid,
+      name: String(data.name ?? ''),
+      phone: String(data.phone ?? ''),
+      pin: '',
+      role: (data.role ?? 'member') as AppUserRole,
+      createdAt: String(data.createdAt ?? new Date().toISOString()),
+      ...(data.photo ? { photo: data.photo } : {}),
+    };
+    setCurrentUser(profile);
+    localStorage.setItem('hisabpro_current_user', JSON.stringify(profile));
+  };
 
-      const newUser: AppUser = {
-        id: cleanPhone,
-        name: userData.name.trim(),
-        phone: cleanPhone,
-        pin: await hashPin(userData.pin.trim()), // stored as salted SHA-256, never plaintext
-        role: userData.role,
-        createdAt: new Date().toISOString(),
-        ...(userData.photo ? { photo: userData.photo } : {}),
-      };
-
-      await setDoc(userRef, newUser);
-      setCurrentUser(newUser);
-      localStorage.setItem('hisabpro_current_user', JSON.stringify(newUser));
-      // Auto-link the account to a member directory entry (by phone) so KYC
-      // docs and contribution history stay in sync. Best-effort only.
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       try {
-        const membersSnap = await getDocs(query(collection(db, 'members'), where('phone', '==', cleanPhone)));
-        if (membersSnap.empty) {
-          await addDoc(collection(db, 'members'), {
-            name: newUser.name,
-            phone: cleanPhone,
-            role: newUser.role === 'admin' ? 'Core Member' : (newUser.role === 'member' ? 'General Member' : newUser.role),
-            address: '',
-            joinDate: new Date().toISOString().split('T')[0],
-            status: 'Active',
-            linkedUserId: newUser.id,
-            totalContribution: 0,
-            createdAt: serverTimestamp(),
-          });
-        } else {
-          const existing = membersSnap.docs[0];
-          await updateDoc(existing.ref, { linkedUserId: newUser.id });
+        if (!firebaseUser) {
+          setCurrentUser(null);
+          localStorage.removeItem('hisabpro_current_user');
+          return;
         }
-      } catch (e) {
-        console.warn('Member auto-link skipped:', e);
+        await loadProfileForAuthUser(firebaseUser.uid);
+      } catch (error) {
+        console.error('Auth profile load failed:', error);
+        await signOut(auth);
+      } finally {
+        setAuthReady(true);
       }
+    });
+    return unsubscribe;
+  }, []);
+
+  const registerUser = async (userData: { name: string; phone: string; pin: string; confirmPin?: string; role?: AppUserRole; photo?: string }): Promise<{ success: boolean; error?: string }> => {
+    const invalid = validateRegistration(userData);
+    if (!invalid.ok) return { success: false, error: invalid.error };
+    try {
+      const response = await fetch('/api/auth/register', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: userData.name, phone: userData.phone, pin: userData.pin }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) return { success: false, error: payload.error || 'नोंदणी अयशस्वी झाली.' };
+      await signInWithCustomToken(auth, payload.token);
+      const profile = payload.user as AppUser;
+      if (userData.photo) {
+        profile.photo = userData.photo;
+        await setDoc(doc(db, 'users', profile.id), { photo: userData.photo }, { merge: true });
+      }
+      setCurrentUser(profile);
+      localStorage.setItem('hisabpro_current_user', JSON.stringify(profile));
       return { success: true };
-    } catch (err: any) {
+    } catch (err) {
       console.error('Registration error:', err);
-      // Offline fallback: create a local-only account and warn the user that
-      // it is NOT synced to Firestore yet (previously this silently reported
-      // success, so the account vanished on another device).
-      const newUser: AppUser = {
-        id: cleanPhone,
-        name: userData.name.trim(),
-        phone: cleanPhone,
-        pin: await hashPin(userData.pin.trim()),
-        role: userData.role,
-        createdAt: new Date().toISOString()
-      };
-      setCurrentUser(newUser);
-      localStorage.setItem('hisabpro_current_user', JSON.stringify(newUser));
-      return { success: true, error: 'सिंक ऑफलाइन: खाते फक्त या डिव्हाइसवर तयार झाले आहे. इंटरनेट मिळताच पुन्हा नोंदणी करा.' };
+      return { success: false, error: 'नोंदणी करता आली नाही. इंटरनेट/सर्व्हर कनेक्शन तपासा.' };
     }
   };
 
   const loginUser = async (phone: string, pin: string): Promise<{ success: boolean; error?: string }> => {
     const cleanPhone = phone.trim().replace(/\D/g, '').slice(-10);
-    const cleanPin = pin.trim();
-
-    if (cleanPhone.length !== 10) {
-      return { success: false, error: 'कृपया १० अंकी वैध मोबाईल नंबर टाका.' };
-    }
-
-    // Admin bootstrap override — only when VITE_ADMIN_PIN_HASH is configured in
-    // the deployment environment. No PIN value lives in source code.
-    if (ADMIN_PIN_HASH && (await verifyPin(cleanPin, ADMIN_PIN_HASH))) {
-      const adminUser: AppUser = {
-        id: cleanPhone || '9822012345',
-        name: 'मंडळ व्यवस्थापक (Admin)',
-        phone: cleanPhone || '9822012345',
-        pin: ADMIN_PIN_HASH,
-        role: 'admin',
-        createdAt: '2026-01-01'
-      };
-      setCurrentUser(adminUser);
-      localStorage.setItem('hisabpro_current_user', JSON.stringify(adminUser));
-      return { success: true };
-    }
-
+    if (cleanPhone.length !== 10) return { success: false, error: 'कृपया १० अंकी वैध मोबाईल नंबर टाका.' };
     try {
-      const userRef = doc(db, 'users', cleanPhone);
-      const userSnap = await getDoc(userRef);
-      if (!userSnap.exists()) {
-        return { success: false, error: 'हा मोबाईल नंबर सापडला नाही. कृपया प्रथम नोंदणी (Register) करा.' };
-      }
-      const data = userSnap.data() as AppUser;
-      if (!(await verifyPin(cleanPin, data.pin))) {
-        return { success: false, error: 'अवैध पासवर्ड / पिन! कृपया पुन्हा तपासा.' };
-      }
-
-      setCurrentUser(data);
-      localStorage.setItem('hisabpro_current_user', JSON.stringify(data));
+      const response = await fetch('/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: cleanPhone, pin: pin.trim() }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) return { success: false, error: payload.error || 'लॉगिन अयशस्वी झाले.' };
+      await signInWithCustomToken(auth, payload.token);
+      const profile = payload.user as AppUser;
+      setCurrentUser(profile);
+      localStorage.setItem('hisabpro_current_user', JSON.stringify(profile));
       return { success: true };
     } catch (err) {
       console.error('Login error:', err);
@@ -343,22 +289,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logoutUser = () => {
+    void signOut(auth).catch((error) => console.error('Firebase sign-out failed:', error));
     setCurrentUser(null);
     localStorage.removeItem('hisabpro_current_user');
   };
 
   const updateCurrentUserProfile = async (patch: { name?: string; photo?: string }) => {
-    if (!currentUser) return;
+    const firebaseUser = auth.currentUser;
+    if (!currentUser || !firebaseUser) return;
     const updated: AppUser = { ...currentUser, ...patch };
     setCurrentUser(updated);
+    localStorage.setItem('hisabpro_current_user', JSON.stringify(updated));
     try {
-      localStorage.setItem('hisabpro_current_user', JSON.stringify(updated));
-    } catch (e) {}
-    try {
-      // Merge so we never rewrite the stored PIN hash from a stale client copy.
-      await setDoc(doc(db, 'users', currentUser.id), { ...(patch.name ? { name: patch.name } : {}), ...(patch.photo !== undefined ? { photo: patch.photo } : {}) }, { merge: true });
+      await setDoc(doc(db, 'users', firebaseUser.uid), patch, { merge: true });
     } catch (e) {
       console.error('Profile update not synced to cloud:', e);
+      throw new Error('प्रोफाइल क्लाउडवर जतन झाली नाही.');
     }
   };
 
@@ -418,6 +364,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let unsubscribeTransactions: () => void = () => {};
 
     const initCloudSync = async () => {
+      if (!authReady || !auth.currentUser) return;
       try {
         // 1. Settings Sync
         const settingsRef = doc(db, 'settings', 'mandal_settings');
@@ -503,7 +450,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubscribeMembers();
       unsubscribeTransactions();
     };
-  }, []);
+  }, [authReady, currentUser]);
 
   // Derive member contributions at render time (single source of truth).
   // Previously this was a useEffect that wrote totals back into member state,
