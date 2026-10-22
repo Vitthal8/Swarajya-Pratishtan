@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { useApp, verifyPin } from '../context/AppContext';
+import { useApp } from '../context/AppContext';
 import { X, Settings as SettingsIcon, Lock, KeyRound } from 'lucide-react';
 
 export const SettingsModal: React.FC = () => {
-  const { isSettingsModalOpen, setIsSettingsModalOpen, settings, updateSettings, currentUser } = useApp();
+  const { isSettingsModalOpen, setIsSettingsModalOpen, settings, updateSettings, currentUser, loginUser } = useApp();
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
@@ -44,11 +44,8 @@ export const SettingsModal: React.FC = () => {
     if (verifying) return; // prevent duplicate submissions while hashing
     setVerifying(true);
     try {
-      // Gate against the logged-in user's own PIN by re-hashing the entered
-      // PIN and comparing with the stored salted hash ("hash:salt").
-      // The previous code compared the raw PIN with the stored hash, which
-      // could never succeed for real PINs. Never log/display the PIN or hash.
-      const ok = !!(currentUser?.pin) && (await verifyPin(passwordInput, currentUser.pin));
+      const result = currentUser ? await loginUser(currentUser.phone, passwordInput) : { success: false };
+      const ok = result.success;
       setIsAuthenticated(ok);
       setPasswordError(!ok);
     } finally {

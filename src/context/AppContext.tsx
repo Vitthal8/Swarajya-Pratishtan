@@ -5,10 +5,8 @@ import { Member, Transaction, MandalSettings, AppUser, AppUserRole } from '../ty
 type SeedData = typeof import('../data/initialData');
 const loadSeedData = (): Promise<SeedData> => import('../data/initialData');
 import { auth, db } from '../firebase';
+import { onAuthStateChanged, signInWithCustomToken, signOut } from 'firebase/auth';
 import {
-  onAuthStateChanged,
-  signInWithCustomToken,
-  signOut,
   collection,
   doc,
   getDoc,
