@@ -1,4 +1,4 @@
-import { adminAuth, adminDb, getOrCreateAuthUser, hashPin, issueToken, normalizePhone, publicProfile, validateInput } from '../_lib/auth';
+import { adminAuth, adminDb, getOrCreateAuthUser, hashPin, issueToken, normalizePhone, publicProfile, validateInput } from '../_lib/auth.js';
 
 const failures = new Map<string, { count: number; until: number }>();
 
